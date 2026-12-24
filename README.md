@@ -1,76 +1,77 @@
 # TMS-Linux — Time Mini Stream
 
-Screen and Android streaming/recording studio for TMOS Linux.
+สตูดิโอสตรีม/อัดหน้าจอและ Android สำหรับ Linux
 
-## Overview
+## ภาพรวม
 
-TMS captures the desktop through DRM/KMS or an Android device through scrcpy, composites scenes and publishes H.264/AAC to RTMP, with local recording, TTS and TikTok comment playback. Its backend is Node.js with native C KMS/media tools, its window is opened by the shared TMA runtime, and its FFmpeg/libva/AMD-Mesa runtime is embedded in the app bundle.
+TMS-Linux จับภาพหน้าจอผ่าน DRM/KMS หรืออุปกรณ์ Android ผ่าน scrcpy รวมฉากและส่ง H.264/AAC ไป RTMP พร้อมอัดไฟล์ในเครื่อง TTS และเสียงคอมเมนต์ TikTok backend เป็น Node.js กับเครื่องมือ C สำหรับ KMS/media หน้าต่างเปิดผ่าน shared TMA และ runtime FFmpeg/libva/Mesa AMD-only ฝังอยู่ใน bundle ของแอป
 
-## Features
+## ฟีเจอร์
 
-- DRM/KMS desktop capture and Android/scrcpy capture.
-- RTMP/FLV streaming with `h264_vaapi` hardware encoding.
-- Local MP4 recording and remux/transcode.
-- Overlay, scene and audio mixing support.
-- TTS and TikTok comment gateway playback.
-- Shared TMA UI shell with KMS preview/overlay bridge.
-- Embedded FFmpeg `n9.1` + libva `2.24.1` + AMD-only Mesa `26.3.2` in `runtime/`.
-- Runs on localhost port `8654` (`TMS_PORT`).
+- จับภาพเดสก์ท็อปผ่าน DRM/KMS และจับภาพ Android ผ่าน scrcpy
+- สตรีม RTMP/FLV ด้วยตัวเข้ารหัสฮาร์ดแวร์ `h264_vaapi`
+- อัดไฟล์ MP4 ในเครื่องพร้อม remux/transcode
+- ระบบ overlay, scene และผสมเสียง
+- TTS และ TikTok comment gateway
+- ใช้ shared TMA UI shell พร้อม KMS preview/overlay bridge
+- ฝัง FFmpeg `n9.1` + libva `2.24.1` + Mesa `26.3.2` เฉพาะ AMD ไว้ใน `runtime/`
+- ทำงานที่ localhost พอร์ต `8654` (`TMS_PORT`)
 
-## Requirements
+## ความต้องการ
 
-- Linux x86_64 with a Wayland session.
-- Node.js 18.17 or newer.
-- AMD GPU with VA-API render node for hardware H.264 encode/decode.
-- GitHub Actions runner for builds; the release workflow fetches TMA-Linux and TMB-Linux release assets.
+- Linux x86_64 ที่มี Wayland session
+- Node.js 18.17 ขึ้นไป
+- GPU AMD ที่มี VA-API render node สำหรับ encode/decode H.264 แบบฮาร์ดแวร์
+- GitHub Actions runner สำหรับ build โดย workflow จะดึง release ของ TMA-Linux และ TMB-Linux
 
-## Run
+## วิธีรัน
 
 ```bash
 ./run-tms.sh
 ```
 
-The launcher verifies the embedded media runtime and shared TMA bridge, starts the Node server, then opens the shared TMA window with `--app-id TMS --open-url`.
+ตัว launcher จะตรวจสอบ runtime สื่อที่ฝังอยู่และ shared TMA bridge เริ่มเซิร์ฟเวอร์ Node แล้วเปิดหน้าต่าง TMA ด้วย `--app-id TMS --open-url`
 
-## Build on GitHub
+## build บน GitHub
 
-The GitHub Actions workflow builds on GitHub only:
+workflow ของ GitHub Actions build บน GitHub เท่านั้น:
 
-1. Fetches the latest TMA-Linux release for the shared `tma` binary.
-2. Fetches the latest TMB-Linux release and extracts its bundled `runtime/` (FFmpeg/libva/AMD-Mesa) plus headers/pkg-config.
-3. Compiles the native KMS/media tools against that runtime.
-4. Packages and publishes the TMS release.
+1. ดึง release ล่าสุดของ TMA-Linux สำหรับ binary `tma`
+2. ดึง release ล่าสุดของ TMB-Linux และแตก `runtime/` (FFmpeg/libva/Mesa AMD + headers/pkg-config)
+3. compile เครื่องมือ KMS/media ด้วย runtime นั้น
+4. แพ็กและ สร้าง release ของ TMS
 
-- Repository: `https://github.com/TMOS-Ecosystem/TMS-Linux`
-- Workflow: `.github/workflows/build-release.yml`
-- Trigger: `workflow_dispatch` or a `v*` tag push.
-- Output asset: `tms-linux-<version>.tar.gz` (+ `.sha256`).
+- repository: `https://github.com/TM-Gamine/TMS-Linux`
+- workflow: `.github/workflows/build-release.yml`
+- trigger: `workflow_dispatch` หรือ push tag `v*`
+- asset ที่ได้: `tms-linux-<version>.tar.gz` พร้อม `.sha256`
 
-## Release assets
+## asset ของ release
 
-`tms-linux-<version>.tar.gz` contains the runnable `tms-<version>/` bundle with TMA runtime, `runtime/` media stack, `src/`, `web/`, `TTS/`, `tools/`, launcher and desktop entry. No system `/usr/bin/ffmpeg` or system Mesa driver is required.
+`tms-linux-<version>.tar.gz` มี bundle `tms-<version>/` ที่รันได้ ประกอบด้วย TMA runtime, `runtime/` สื่อ, `src/`, `web/`, `TTS/`, `tools/`, launcher และไฟล์ desktop ไม่ต้องใช้ `/usr/bin/ffmpeg` หรือ Mesa ของระบบ
 
-## Configuration
+## การตั้งค่า
 
-| Variable | Default | Description |
+| ตัวแปร | ค่าเริ่มต้น | คำอธิบาย |
 |---|---|---|
-| `TMS_PORT` | `8654` | HTTP port for the TMS server. |
-| `TMS_LOG_LEVEL` | `warn` | Log level. |
-| `TMS_DATA_DIR` | `~/.tms-stream` | Persistent TMS data root. |
-| `TMS_RECORDINGS_DIR` | `~/Videos/TMS` | MP4 recording output directory. |
-| `TMS_VAAPI_DEVICE` | auto-detect | DRM render node used for VA-API. |
-| `TMA_BIN` | fetched release | Override the shared TMA binary path. |
-| `TMA_RELEASE_TAG` | `latest` | TMA-Linux release tag to fetch. |
-| `TMB_RELEASE_TAG` | `latest` | TMB-Linux release tag for the media runtime. |
+| `TMS_PORT` | `8654` | พอร์ต HTTP ของเซิร์ฟเวอร์ TMS |
+| `TMS_LOG_LEVEL` | `warn` | ระดับ log |
+| `TMS_DATA_DIR` | `~/.tms-stream` | ตำแหน่งเก็บข้อมูล TMS |
+| `TMS_RECORDINGS_DIR` | `~/Videos/TMS` | โฟลเดอร์ไฟล์ MP4 ที่อัด |
+| `TMS_VAAPI_DEVICE` | ตรวจอัตโนมัติ | DRM render node ที่ใช้ VA-API |
+| `TMA_BIN` | release ที่ดึงมา | ระบุตำแหน่ง shared TMA binary เอง |
+| `TMA_RELEASE_TAG` | `latest` | tag ของ TMA-Linux ที่จะดึง |
+| `TMB_RELEASE_TAG` | `latest` | tag ของ TMB-Linux สำหรับ media runtime |
 
-## Related repositories
+## repo ที่เกี่ยวข้อง
 
-- [TMA-Linux](https://github.com/TMOS-Ecosystem/TMA-Linux)
-- [TMB-Linux](https://github.com/TMOS-Ecosystem/TMB-Linux)
-- [TMG-Linux](https://github.com/TMOS-Ecosystem/TMG-Linux)
-- [TML-Linux](https://github.com/TMOS-Ecosystem/TML-Linux)
-- [TMSystem](https://github.com/TMOS-Ecosystem/TMSystem)
+- [TMA-Linux](https://github.com/TM-Gamine/TMA-Linux)
+- [TMA-Windows](https://github.com/TM-Gamine/TMA-Windows)
+- [TMB-Linux](https://github.com/TM-Gamine/TMB-Linux)
+- [TMG-Linux](https://github.com/TM-Gamine/TMG-Linux)
+- [TML-Linux](https://github.com/TM-Gamine/TML-Linux)
+- [TMSystem](https://github.com/TM-Gamine/TMSystem)
 
-## License
+## สัญญาอนุญาต
 
-GPL-3.0-or-later. See [LICENSE](LICENSE).
+GPL-3.0-or-later ดูรายละเอียดได้ที่ [LICENSE](LICENSE)
