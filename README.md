@@ -42,7 +42,7 @@ workflow ของ GitHub Actions build บน GitHub เท่านั้น:
 3. compile เครื่องมือ KMS/media ด้วย runtime นั้น
 4. แพ็กและ สร้าง release ของ TMS
 
-- repository: `https://github.com/TM-Gamine/TMS-Linux`
+- repository: `https://github.com/TM-Forge/TMS-Linux`
 - workflow: `.github/workflows/build-release.yml`
 - trigger: `workflow_dispatch` หรือ push tag `v*`
 - asset ที่ได้: `tms-linux-<version>.tar.gz` พร้อม `.sha256`
@@ -66,12 +66,12 @@ workflow ของ GitHub Actions build บน GitHub เท่านั้น:
 
 ## repo ที่เกี่ยวข้อง
 
-- [TMA-Linux](https://github.com/TM-Gamine/TMA-Linux)
-- [TMA-Windows](https://github.com/TM-Gamine/TMA-Windows)
-- [TMB-Linux](https://github.com/TM-Gamine/TMB-Linux)
-- [TMG-Linux](https://github.com/TM-Gamine/TMG-Linux)
-- [TML-Linux](https://github.com/TM-Gamine/TML-Linux)
-- [TMSystem](https://github.com/TM-Gamine/TMSystem)
+- [TMA-Linux](https://github.com/TM-Forge/TMA-Linux)
+- [TMA-Windows](https://github.com/TM-Forge/TMA-Windows)
+- [TMB-Linux](https://github.com/TM-Forge/TMB-Linux)
+- [TMG-Linux](https://github.com/TM-Forge/TMG-Linux)
+- [TML-Linux](https://github.com/TM-Forge/TML-Linux)
+- [TMSystem](https://github.com/TM-Forge/TMSystem)
 
 ## สัญญาอนุญาต
 
