@@ -27,7 +27,8 @@ TMS-Linux จับภาพหน้าจอผ่าน DRM/KMS หรือ�
 ## วิธีรัน
 
 ```bash
-./run-tms.sh
+./install.sh          # ติดตั้งไปที่ ~/TMWorks/tms และแทนที่ของเดิมถ้ามีอยู่แล้ว
+~/TMWorks/tms/run-tms.sh
 ```
 
 ตัว launcher จะตรวจสอบ runtime สื่อที่ฝังอยู่และ shared TMA bridge เริ่มเซิร์ฟเวอร์ Node แล้วเปิดหน้าต่าง TMA ด้วย `--app-id TMS --open-url`
@@ -48,7 +49,7 @@ workflow ของ GitHub Actions build บน GitHub เท่านั้น:
 
 ## asset ของ release
 
-`tms-linux-<version>.tar.gz` มี bundle `tms-<version>/` ที่รันได้ ประกอบด้วย TMA runtime, `runtime/` สื่อ, `src/`, `web/`, `TTS/`, `tools/`, launcher และไฟล์ desktop ไม่ต้องใช้ `/usr/bin/ffmpeg` หรือ Mesa ของระบบ
+`tms-linux-<version>.tar.gz` มี bundle `tms-<version>/` ที่รันได้ ประกอบด้วย TMA runtime, `runtime/` สื่อ, `src/`, `web/`, `TTS/`, `tools/`, launcher, ไฟล์ desktop และ `install.sh` สำหรับติดตั้งไปที่ `~/TMWorks/tms` ไม่ต้องใช้ `/usr/bin/ffmpeg` หรือ Mesa ของระบบ
 
 ## การตั้งค่า
 
