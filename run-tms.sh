@@ -8,6 +8,8 @@
 #   ./run-tms.sh                 start server + window (server first, waits
 #                                for health)
 #
+# The window is opened by the shared TMA runtime with the required
+# --app-id, --size and --open-url options.
 # A duplicate launch exits successfully without changing the running app.
 # Closing the main window always stops its server, including a reused server.
 #
