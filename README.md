@@ -22,7 +22,7 @@ TMS-Linux จับภาพหน้าจอผ่าน DRM/KMS หรือ�
 - Linux x86_64 ที่มี Wayland session
 - Node.js 18.17 ขึ้นไป
 - GPU AMD ที่มี VA-API render node สำหรับ encode/decode H.264 แบบฮาร์ดแวร์
-- GitHub Actions runner สำหรับ build โดย workflow จะดึง release ของ TMA-Linux และ TMB-Linux
+- GitHub Actions runner สำหรับ build โดย workflow จะดึง release ของ TMA-Linux, FFmpeg-Build และ Mesa-Build
 
 ## วิธีรัน
 
@@ -38,7 +38,7 @@ TMS-Linux จับภาพหน้าจอผ่าน DRM/KMS หรือ�
 workflow ของ GitHub Actions build บน GitHub เท่านั้น:
 
 1. ดึง release ล่าสุดของ TMA-Linux สำหรับ binary `tma`
-2. ดึง release ล่าสุดของ TMB-Linux และแตก `runtime/` (FFmpeg/libva/Mesa AMD + headers/pkg-config)
+2. ดึง release ล่าสุดของ FFmpeg-Build และ Mesa-Build เพื่อประกอบ `runtime/` (FFmpeg/libva/Mesa AMD + headers/pkg-config)
 3. compile เครื่องมือ KMS/media ด้วย runtime นั้น
 4. แพ็กและ สร้าง release ของ TMS
 
@@ -62,7 +62,6 @@ workflow ของ GitHub Actions build บน GitHub เท่านั้น:
 | `TMS_VAAPI_DEVICE` | ตรวจอัตโนมัติ | DRM render node ที่ใช้ VA-API |
 | `TMA_BIN` | release ที่ดึงมา | ระบุตำแหน่ง shared TMA binary เอง |
 | `TMA_RELEASE_TAG` | `latest` | tag ของ TMA-Linux ที่จะดึง |
-| `TMB_RELEASE_TAG` | `latest` | tag ของ TMB-Linux สำหรับ media runtime |
 
 ## repo ที่เกี่ยวข้อง
 
