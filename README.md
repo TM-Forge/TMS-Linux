@@ -44,7 +44,7 @@ workflow ของ GitHub Actions build บน GitHub เท่านั้น:
 
 - repository: `https://github.com/TM-Forge/TMS-Linux`
 - workflow: `.github/workflows/build-release.yml`
-- trigger: `workflow_dispatch` หรือ push tag `v*`
+- trigger: `workflow_dispatch` (สั่ง build เองผ่าน GitHub Actions)
 - asset ที่ได้: `tms-linux-<version>.tar.gz` พร้อม `.sha256`
 
 ## asset ของ release
