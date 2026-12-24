@@ -1,0 +1,91 @@
+name: Build and Release
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      TMOS_CLI_SESSION: '1'
+      TMOS_SOURCE_ROOT: ${{ github.workspace }}
+      TMOS_DATA_ROOT: ${{ runner.temp }}/TMOS-data
+      TMOS_APP_WORK_ROOT: ${{ runner.temp }}/TMOS-data/work/apps
+      TMOS_APP_OUTPUT_ROOT: ${{ runner.temp }}/TMOS-data/output/apps
+      GITHUB_TOKEN: ${{ github.token }}
+      TMA_RELEASE_TAG: latest
+      TMB_RELEASE_TAG: latest
+    steps:
+      - name: Checkout TMS-Linux
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install native build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential pkg-config libegl-dev libgles-dev libdrm-dev \
+            libvulkan-dev libva-dev ca-certificates curl
+
+      - name: Fetch TMB-Linux release runtime (FFmpeg + libva + AMD Mesa)
+        run: |
+          set -euo pipefail
+          chmod +x scripts/*.sh
+          scripts/fetch_github_release.sh TMB-Linux 'tmb-linux-*.tar.gz' \
+            "$RUNNER_TEMP/tmb-linux.tar.gz" "$TMB_RELEASE_TAG"
+          mkdir -p "$RUNNER_TEMP/tmb-release"
+          tar -xzf "$RUNNER_TEMP/tmb-linux.tar.gz" -C "$RUNNER_TEMP/tmb-release"
+          RUNTIME_DIR="$(find "$RUNNER_TEMP/tmb-release" -maxdepth 3 -type d -name runtime | head -n1)"
+          [[ -x "$RUNTIME_DIR/ffmpeg/bin/ffmpeg" ]] || { echo 'TMB runtime missing ffmpeg' >&2; exit 1; }
+          echo "TMS_BUNDLED_RUNTIME_DIR=$RUNTIME_DIR" >> "$GITHUB_ENV"
+          # Build an FFmpeg SDK view for compiling tms-kms-media against the
+          # exact bundled FFmpeg/libva runtime.
+          SDK="$RUNNER_TEMP/ffmpeg-sdk"
+          rm -rf "$SDK"
+          mkdir -p "$SDK/usr/include" "$SDK/usr/lib64/pkgconfig"
+          cp -a "$RUNTIME_DIR/ffmpeg/include/." "$SDK/usr/include/"
+          cp -a "$RUNTIME_DIR/ffmpeg/pkgconfig/." "$SDK/usr/lib64/pkgconfig/"
+          cp -a "$RUNTIME_DIR"/ffmpeg/lib/*.so* "$SDK/usr/lib64/"
+          tag="$(sed -nE 's/^FFmpeg: FFmpeg\/FFmpeg (n[0-9]+(\.[0-9]+){1,2}) .*/\1/p' "$RUNTIME_DIR/ffmpeg/media-stack-versions.txt" | head -n1)"
+          commit="$(sed -nE 's/^FFmpeg: FFmpeg\/FFmpeg n[0-9.]+ \(([0-9a-f]{40})\).*/\1/p' "$RUNTIME_DIR/ffmpeg/media-stack-versions.txt" | head -n1)"
+          printf 'FFmpeg tag: %s\nFFmpeg commit: %s\n' "$tag" "$commit" > "$SDK/VERSION"
+          echo "TMOS_FFMPEG_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+
+      - name: Build TMS with released TMA-Linux runtime
+        run: |
+          chmod +x build.sh pack.sh update.sh run-tms.sh scripts/*.sh
+          ./build.sh
+
+      - name: Package release asset
+        run: |
+          set -euo pipefail
+          VERSION="$(tr -d '[:space:]' < APP_VERSION)"
+          SRC="$TMOS_APP_OUTPUT_ROOT/TMS/tms-$VERSION.tar.gz"
+          [[ -s "$SRC" ]] || { echo "TMS package missing: $SRC" >&2; exit 1; }
+          cp "$SRC" "tms-linux-$VERSION.tar.gz"
+          sha256sum "tms-linux-$VERSION.tar.gz" > "tms-linux-$VERSION.tar.gz.sha256"
+          {
+            echo "APP_VERSION=$VERSION"
+            echo "RELEASE_TAG=v$VERSION"
+          } >> "$GITHUB_ENV"
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ env.RELEASE_TAG }}
+          name: TMS-Linux ${{ env.APP_VERSION }}
+          generate_release_notes: true
+          files: |
+            tms-linux-${{ env.APP_VERSION }}.tar.gz
+            tms-linux-${{ env.APP_VERSION }}.tar.gz.sha256
