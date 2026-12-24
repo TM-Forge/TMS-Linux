@@ -31,7 +31,7 @@ TMS-Linux จับภาพหน้าจอผ่าน DRM/KMS หรือ�
 ~/TMWorks/tms/run-tms.sh
 ```
 
-ตัว launcher จะตรวจสอบ runtime สื่อที่ฝังอยู่และ shared TMA bridge เริ่มเซิร์ฟเวอร์ Node แล้วเปิดหน้าต่าง TMA ด้วย `--app-id TMS --open-url`
+ตัว launcher จะตรวจสอบ runtime สื่อที่ฝังอยู่และ shared TMA bridge เริ่มเซิร์ฟเวอร์ Node แล้วเปิดหน้าต่าง TMA ด้วย `--app-id TMS --size 1280x720 --open-url`
 
 ## build บน GitHub
 
