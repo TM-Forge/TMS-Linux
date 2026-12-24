@@ -116,6 +116,8 @@ chmod 0644 "$OUT/tools/libtms-kms-gpu.so.abi"
 TMS_RUNTIME_ROOT="$OUT/runtime" "$ROOT/scripts/check-ffmpeg-runtime.sh" \
   "$OUT/runtime/ffmpeg/bin/ffmpeg" "$OUT/tools/tms-kms-media" "$GPU_ABI"
 
+cp "$ROOT/install.sh" "$OUT/install.sh"
+chmod +x "$OUT/install.sh"
 node "$TMOS_SCRIPTS/prepare_app_bundle.cjs" "$OUT" tms "$VER"
 command -v desktop-file-validate >/dev/null && desktop-file-validate "$OUT/TMS.desktop"
 tar -C "$DIST" -czf "$DIST/$NAME.tar.gz" "$NAME"
