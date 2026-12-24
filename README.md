@@ -14,7 +14,7 @@ TMS-Linux จับภาพหน้าจอผ่าน DRM/KMS หรือ�
 - ระบบ overlay, scene และผสมเสียง
 - TTS และ TikTok comment gateway
 - ใช้ shared TMA UI shell พร้อม KMS preview/overlay bridge
-- ฝัง FFmpeg `n9.1` + libva `2.24.1` + Mesa `26.3.2` เฉพาะ AMD ไว้ใน `runtime/`
+- ฝัง FFmpeg + libva + Mesa เฉพาะ AMD ไว้ใน `runtime/` ตามเวอร์ชันใน `ffmpeg-build.conf` และ `mesa-build.conf`
 - ทำงานที่ localhost พอร์ต `8654` (`TMS_PORT`)
 
 ## ความต้องการ
@@ -38,7 +38,7 @@ TMS-Linux จับภาพหน้าจอผ่าน DRM/KMS หรือ�
 workflow ของ GitHub Actions build บน GitHub เท่านั้น:
 
 1. ดึง release ล่าสุดของ TMA-Linux สำหรับ binary `tma`
-2. ดึง `ffmpeg-build.conf` จาก FFmpeg-Build เพื่อเลือกเวอร์ชัน FFmpeg/libva ที่ต้องใช้ แล้วดึง release ของ FFmpeg-Build และ Mesa-Build มาประกอบ `runtime/` (FFmpeg/libva/Mesa AMD + headers/pkg-config) พร้อมตรวจว่าเวอร์ชันตรงกับ config
+2. ดึง `ffmpeg-build.conf` และ `mesa-build.conf` เพื่อเลือกเวอร์ชัน FFmpeg/libva/Mesa ที่ต้องใช้ แล้วดึง release ของ FFmpeg-Build และ Mesa-Build มาประกอบ `runtime/` (FFmpeg/libva/Mesa AMD + headers/pkg-config) พร้อมตรวจว่าเวอร์ชันตรงกับ config
 3. compile เครื่องมือ KMS/media ด้วย runtime นั้น
 4. แพ็กและ สร้าง release ของ TMS
 

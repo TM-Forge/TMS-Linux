@@ -45,10 +45,15 @@ jobs:
           curl -fsSL --retry 3 --retry-delay 2 \
             "https://raw.githubusercontent.com/TM-Forge/FFmpeg-Build/main/ffmpeg-build.conf" \
             -o "$RUNNER_TEMP/ffmpeg-build.conf"
+          curl -fsSL --retry 3 --retry-delay 2 \
+            "https://raw.githubusercontent.com/TM-Forge/Mesa-Build/main/mesa-build.conf" \
+            -o "$RUNNER_TEMP/mesa-build.conf"
           FFMPEG_BUILD_CONFIG="$RUNNER_TEMP/ffmpeg-build.conf" \
+            MESA_BUILD_CONFIG="$RUNNER_TEMP/mesa-build.conf" \
             scripts/fetch-bundled-media.sh "$RUNTIME_DIR"
           [[ -x "$RUNTIME_DIR/ffmpeg/bin/ffmpeg" ]] || { echo 'bundled runtime missing ffmpeg' >&2; exit 1; }
           scripts/check-ffmpeg-build-config.sh "$RUNTIME_DIR" "$RUNNER_TEMP/ffmpeg-build.conf"
+          scripts/check-mesa-build-config.sh "$RUNTIME_DIR" "$RUNNER_TEMP/mesa-build.conf"
           echo "TMS_BUNDLED_RUNTIME_DIR=$RUNTIME_DIR" >> "$GITHUB_ENV"
           SDK="$RUNNER_TEMP/ffmpeg-sdk"
           rm -rf "$SDK"
