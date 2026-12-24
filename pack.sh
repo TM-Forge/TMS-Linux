@@ -17,9 +17,9 @@ tma_plan_singleton "action-${BASHPID}-pack" 'TMS PACK'
 source "$TMOS_SCRIPTS/tma_shared.sh"
 die() { printf 'error: %s\n' "$*" >&2; exit 1; }
 tma_shared_ensure "$REPO_ROOT" >/dev/null || \
-  die "shared TMA runtime is unavailable — publish a TMA-Linux release or set TMA_BIN"
+  die "shared TMA runtime is unavailable — publish a TMA-Linux release first"
 APP_SRC="$(tma_shared_stage_dir "$REPO_ROOT")" || \
-  die "shared TMA runtime is not built — set TMA_BIN or publish TMA-Linux release"
+  die "shared TMA runtime is not built — publish a TMA-Linux release first"
 
 [[ -x "$APP_SRC/tma" ]] || die "shared TMA binary is missing: $APP_SRC/tma"
 "$ROOT/scripts/check-native-bridge.sh" "$APP_SRC/tma"
@@ -38,14 +38,15 @@ GPU_TMP="$(mktemp "${TMPDIR:-/tmp}/libtms-kms-gpu.XXXXXX")"
 GPU_ABI_TMP="$(mktemp "${TMPDIR:-/tmp}/libtms-kms-gpu-abi.XXXXXX")"
 MEDIA_ABI_TMP="$(mktemp "${TMPDIR:-/tmp}/tms-kms-media-abi.XXXXXX")"
 RUNTIME_TMP="$(mktemp -d "${TMPDIR:-/tmp}/tms-bundled-runtime.XXXXXX")"
-trap 'rm -f "$CLIENT_TMP" "$GPU_PROBE_TMP" "$MEDIA_TMP" "$GPU_TMP" "$GPU_ABI_TMP" "$MEDIA_ABI_TMP"; rm -rf "$RUNTIME_TMP"' EXIT
-if [[ -n ${TMS_BUNDLED_RUNTIME_DIR:-} ]]; then
-  [[ -d "$TMS_BUNDLED_RUNTIME_DIR" ]] ||
-    die "TMS_BUNDLED_RUNTIME_DIR is not a directory: $TMS_BUNDLED_RUNTIME_DIR"
-  cp -a "$TMS_BUNDLED_RUNTIME_DIR/." "$RUNTIME_TMP/"
-else
-  "$ROOT/scripts/stage-bundled-media.sh" "$RUNTIME_TMP"
-fi
+SDK_TMP="$(mktemp -d "${TMPDIR:-/tmp}/tms-ffmpeg-sdk.XXXXXX")"
+trap 'rm -f "$CLIENT_TMP" "$GPU_PROBE_TMP" "$MEDIA_TMP" "$GPU_TMP" "$GPU_ABI_TMP" "$MEDIA_ABI_TMP"; rm -rf "$RUNTIME_TMP" "$SDK_TMP"' EXIT
+"$ROOT/scripts/fetch-bundled-media.sh" "$RUNTIME_TMP"
+mkdir -p "$SDK_TMP/usr/include" "$SDK_TMP/usr/lib64/pkgconfig"
+cp -a "$RUNTIME_TMP/ffmpeg/include/." "$SDK_TMP/usr/include/"
+cp -a "$RUNTIME_TMP/ffmpeg/pkgconfig/." "$SDK_TMP/usr/lib64/pkgconfig/"
+cp -a "$RUNTIME_TMP"/ffmpeg/lib/*.so* "$SDK_TMP/usr/lib64/"
+cp -a "$RUNTIME_TMP/ffmpeg/VERSION" "$SDK_TMP/VERSION"
+export TMOS_FFMPEG_SDK_ROOT="$SDK_TMP"
 cc -std=c17 -O2 -Wall -Wextra -Werror "$ROOT/src/kms/client.c" "$ROOT/src/kms/tms-kms-client.c" -o "$CLIENT_TMP"
 cc -std=c17 -O2 -Wall -Wextra -Werror \
   $(pkg-config --cflags egl glesv2 libdrm vulkan) "$ROOT/src/kms/client.c" \

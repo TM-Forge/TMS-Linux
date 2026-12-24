@@ -60,8 +60,6 @@ workflow ของ GitHub Actions build บน GitHub เท่านั้น:
 | `TMS_DATA_DIR` | `~/.tms-stream` | ตำแหน่งเก็บข้อมูล TMS |
 | `TMS_RECORDINGS_DIR` | `~/Videos/TMS` | โฟลเดอร์ไฟล์ MP4 ที่อัด |
 | `TMS_VAAPI_DEVICE` | ตรวจอัตโนมัติ | DRM render node ที่ใช้ VA-API |
-| `TMA_BIN` | release ที่ดึงมา | ระบุตำแหน่ง shared TMA binary เอง |
-| `TMA_RELEASE_TAG` | `latest` | tag ของ TMA-Linux ที่จะดึง |
 
 ## repo ที่เกี่ยวข้อง
 
