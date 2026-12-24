@@ -38,7 +38,7 @@ TMS-Linux จับภาพหน้าจอผ่าน DRM/KMS หรือ�
 workflow ของ GitHub Actions build บน GitHub เท่านั้น:
 
 1. ดึง release ล่าสุดของ TMA-Linux สำหรับ binary `tma`
-2. ดึง release ล่าสุดของ FFmpeg-Build และ Mesa-Build เพื่อประกอบ `runtime/` (FFmpeg/libva/Mesa AMD + headers/pkg-config)
+2. ดึง release ล่าสุดของ FFmpeg-Build และ Mesa-Build เพื่อประกอบ `runtime/` (FFmpeg/libva/Mesa AMD + headers/pkg-config) และตรวจ `ffmpeg-build.conf` ว่าเวอร์ชันที่ build ตรงกับ runtime
 3. compile เครื่องมือ KMS/media ด้วย runtime นั้น
 4. แพ็กและ สร้าง release ของ TMS
 
