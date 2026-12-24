@@ -6,15 +6,28 @@ set -euo pipefail
 OUT="${1:?usage: fetch-bundled-media.sh OUTPUT_RUNTIME_DIR}"
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 WORK="${TMOS_MEDIA_FETCH_ROOT:-${RUNNER_TEMP:-/tmp}/tmos-media-fetch}"
-FFMPEG_TAG="${FFMPEG_BUILD_TAG:-latest}"
+FFMPEG_RELEASE_TAG="${FFMPEG_BUILD_TAG:-latest}"
+FFMPEG_ASSET_PATTERN='ffmpeg-linux-x64-*.tar.gz'
 MESA_TAG="${MESA_BUILD_TAG:-latest}"
 
 die() { printf 'fetch-bundled-media: %s\n' "$*" >&2; exit 1; }
+
+if [[ -n ${FFMPEG_BUILD_CONFIG:-} ]]; then
+  [[ -r "$FFMPEG_BUILD_CONFIG" ]] ||
+    die "FFmpeg-Build config not found: $FFMPEG_BUILD_CONFIG"
+  # shellcheck disable=SC1090
+  source "$FFMPEG_BUILD_CONFIG"
+  [[ -n ${FFMPEG_TAG:-} ]] || die "FFMPEG_TAG is missing in $FFMPEG_BUILD_CONFIG"
+  [[ -n ${LIBVA_VERSION:-} ]] || die "LIBVA_VERSION is missing in $FFMPEG_BUILD_CONFIG"
+  FFMPEG_RELEASE_TAG="$FFMPEG_TAG"
+  FFMPEG_ASSET_PATTERN="ffmpeg-linux-x64-${FFMPEG_TAG}.tar.gz"
+fi
+
 rm -rf -- "$WORK"
 mkdir -p "$WORK/ffmpeg" "$WORK/mesa" "$WORK/libva/lib64" "$WORK/libva/share/tmos"
 
-"$SCRIPT_DIR/fetch_github_release.sh" FFmpeg-Build 'ffmpeg-linux-x64-*.tar.gz' \
-  "$WORK/ffmpeg.tar.gz" "$FFMPEG_TAG" >/dev/null
+"$SCRIPT_DIR/fetch_github_release.sh" FFmpeg-Build "$FFMPEG_ASSET_PATTERN" \
+  "$WORK/ffmpeg.tar.gz" "$FFMPEG_RELEASE_TAG" >/dev/null
 "$SCRIPT_DIR/fetch_github_release.sh" Mesa-Build 'mesa-linux-x64-*.tar.gz' \
   "$WORK/mesa.tar.gz" "$MESA_TAG" >/dev/null
 
