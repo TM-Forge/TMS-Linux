@@ -274,12 +274,18 @@ fi
   fi
   printf 'Video: VA-API H.264 decode and hardware encoding enabled (bundled AMD runtime)\n'
 } >"$OUT/ffmpeg/media-stack-versions.txt"
-"$OUT/ffmpeg/bin/ffmpeg" -hide_banner -version 2>/dev/null | head -n1 | grep -q "version $FFMPEG_TAG" ||
-  die "bundled ffmpeg does not run as $FFMPEG_TAG"
-"$OUT/ffmpeg/bin/ffprobe" -hide_banner -version 2>/dev/null | head -n1 | grep -q "version $FFMPEG_TAG" ||
-  die "bundled ffprobe does not run as $FFMPEG_TAG"
-"$OUT/ffmpeg/bin/ffplay" -hide_banner -version 2>/dev/null | head -n1 | grep -q "version $FFMPEG_TAG" ||
-  die "bundled ffplay does not run as $FFMPEG_TAG"
+check_bundled_tool() {
+  local tool=$1 output
+  output="$("$OUT/ffmpeg/bin/$tool" -hide_banner -version 2>&1 | head -n1 || true)"
+  if [[ "$output" != *"version $FFMPEG_TAG"* ]]; then
+    printf '%s\n' "$output" >&2
+    ldd "$OUT/ffmpeg/libexec/$tool" >&2 || true
+    die "bundled $tool does not run as $FFMPEG_TAG"
+  fi
+}
+check_bundled_tool ffmpeg
+check_bundled_tool ffprobe
+check_bundled_tool ffplay
 
 # --- AMD-only Mesa (radeonsi VA-API + RADV Vulkan + EGL/GBM) ------------------
 MESA_USR="$(find_mesa_stage || true)"
