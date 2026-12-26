@@ -31,6 +31,8 @@ TMS-Linux จับภาพหน้าจอผ่าน DRM/KMS หรือ�
 ~/TMWorks/tms/run-tms.sh
 ```
 
+`install.sh` ติดตั้ง desktop entry ไว้ที่ `~/.local/share/applications/tms.desktop` (พร้อมไอคอนใน `~/.local/share/icons/hicolor/scalable/apps/tms.svg`) และสร้างทางลัด `~/Desktop/TMS.desktop` โดยชี้ `Exec` มาที่ตำแหน่งที่ติดตั้งจริง
+
 ตัว launcher จะตรวจสอบ runtime สื่อที่ฝังอยู่และ shared TMA bridge เริ่มเซิร์ฟเวอร์ Node แล้วเปิดหน้าต่าง TMA ด้วย `--app-id TMS --size 1280x720 --open-url`
 
 ## build บน GitHub
