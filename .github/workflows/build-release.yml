@@ -19,13 +19,13 @@ jobs:
           set -euo pipefail
           docker run --rm \
             -e TMOS_CLI_SESSION=1 \
-            -e TMOS_SOURCE_ROOT=/workspace \
-            -e TMOS_DATA_ROOT=/workspace/.tmos-ci/TMOS-data \
-            -e TMOS_APP_WORK_ROOT=/workspace/.tmos-ci/TMOS-data/work/apps \
-            -e TMOS_APP_OUTPUT_ROOT=/workspace/.tmos-ci/TMOS-data/output/apps \
+            -e TMOS_SOURCE_ROOT=/workspace/TMS-Linux \
+            -e TMOS_DATA_ROOT=/workspace/TMS-Linux/.tmos-ci/TMOS-data \
+            -e TMOS_APP_WORK_ROOT=/workspace/TMS-Linux/.tmos-ci/TMOS-data/work/apps \
+            -e TMOS_APP_OUTPUT_ROOT=/workspace/TMS-Linux/.tmos-ci/TMOS-data/output/apps \
             -e GITHUB_TOKEN="${GITHUB_TOKEN:-}" \
-            -v "$GITHUB_WORKSPACE:/workspace" \
-            -w /workspace \
+            -v "$GITHUB_WORKSPACE:/workspace/TMS-Linux" \
+            -w /workspace/TMS-Linux \
             fedora:45 \
             bash -euxo pipefail -c '
               dnf install -y --setopt=install_weak_deps=False \
@@ -37,7 +37,7 @@ jobs:
                 nspr nss dbus-libs libxkbcommon mesa-libgbm systemd-libs
               chmod +x build.sh pack.sh update.sh run-tms.sh scripts/*.sh
               ./build.sh
-              chown -R "$(stat -c %u:%g /workspace)" /workspace/.tmos-ci
+              chown -R "$(stat -c %u:%g /workspace/TMS-Linux)" /workspace/TMS-Linux/.tmos-ci
             '
 
       - name: Package release asset
