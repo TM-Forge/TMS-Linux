@@ -17,7 +17,7 @@ BROKER_SRC="$BUNDLE/tools/tms-kms-broker"
 UNIT_SRC="$BUNDLE/packaging/tmos-tms-kms-broker.service"
 POLICY_SRC="$BUNDLE/packaging/com.tmos.tms.capture-screen.policy"
 SELINUX_SRC="$BUNDLE/packaging/tmos_tms_kms_broker.pp"
-BROKER_DST="/usr/libexec/tmos/tms-kms-broker"
+BROKER_DST="/usr/local/libexec/tms/tms-kms-broker"
 SELINUX_DST="/usr/share/selinux/packages/tmos_tms_kms_broker.pp"
 UNIT_DST="/etc/systemd/system/tmos-tms-kms-broker.service"
 POLICY_DST="/usr/share/polkit-1/actions/com.tmos.tms.capture-screen.policy"
@@ -62,7 +62,7 @@ command -v systemctl >/dev/null 2>&1 || die "systemd (systemctl) is required"
 [[ -x "$BROKER_SRC" ]] || die "broker binary is not executable: $BROKER_SRC"
 
 changed=0
-install -d -m 0755 /usr/libexec/tmos
+install -d -m 0755 /usr/local/libexec/tms
 install -d -m 0755 /usr/share/polkit-1/actions
 
 install_file() {

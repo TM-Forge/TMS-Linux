@@ -21,8 +21,8 @@ const SCRCPY_REQUIRED_FILES = ['adb', 'scrcpy', 'scrcpy-server'];
 function hasScrcpyTools(root) {
   return SCRCPY_REQUIRED_FILES.every((name) => fs.existsSync(path.join(root, name)));
 }
-// Prefer the scrcpy tools bundled with the app at tools/scrcpy (new
-// ~/TMWorks/tms layout), then keep working with the legacy system path.
+// Resolve scrcpy from the app bundle at tools/scrcpy (new ~/TMWorks/tms
+// layout) or from an explicit TMS_SCRCPY_ROOT override.
 export function resolveScrcpyRoot(env = process.env, projectRoot = PROJECT_ROOT) {
   const explicit = typeof env.TMS_SCRCPY_ROOT === 'string' ? env.TMS_SCRCPY_ROOT.trim() : '';
   const bundled = path.join(projectRoot, 'tools', 'scrcpy');
@@ -30,7 +30,6 @@ export function resolveScrcpyRoot(env = process.env, projectRoot = PROJECT_ROOT)
     explicit,
     bundled,
     path.join(projectRoot, 'scrcpy'),
-    '/usr/libexec/tmos/scrcpy',
   ].filter(Boolean);
   return candidates.find(hasScrcpyTools) || explicit || bundled;
 }
@@ -115,7 +114,7 @@ export function createPhoneManager({dataDir,mediaEnginePath=fileURLToPath(new UR
     const {mode='preview',destination=null,onStatus=null,fps:runFps=targetFps}=runOptions;
     if(!['preview','stream'].includes(mode))throw new ValidationError('Android media mode must be preview or stream');
     if(!SUPPORTED_SCRCPY_FPS.includes(runFps))throw new ValidationError('Android capture FPS must be 30 or 60');
-    if(!available)throw new ValidationError(`System scrcpy tools are missing from ${systemScrcpyRoot}; install them with the TMOS system build`);
+    if(!available)throw new ValidationError(`Bundled scrcpy tools are missing from ${systemScrcpyRoot}; reinstall TMS or use the Update scrcpy button`);
     const request=++startRequest;
     const {displayId:requestedDisplayId,...phonePatch}=patch;
     const next=normalizePhone(phonePatch,settings);

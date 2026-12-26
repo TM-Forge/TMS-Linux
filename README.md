@@ -22,7 +22,7 @@ TMS-Linux จับภาพหน้าจอผ่าน DRM/KMS หรือ�
 - Linux x86_64 ที่มี Wayland session
 - Node.js 18.17 ขึ้นไป
 - GPU AMD ที่มี VA-API render node สำหรับ encode/decode H.264 แบบฮาร์ดแวร์
-- root (sudo/pkexec) สำหรับติดตั้ง DRM/KMS broker service ครั้งแรก (จะถามรหัสผ่านตอนรัน `install.sh`)
+- root (sudo/pkexec) สำหรับ `dnf install nodejs` และติดตั้ง DRM/KMS broker service (จะถามรหัสผ่านตอนรัน `install.sh`)
 - GitHub Actions runner สำหรับ build โดย workflow จะดึง release ของ TMA-Linux, FFmpeg-Build และ Mesa-Build
 
 ## วิธีรัน
@@ -34,9 +34,9 @@ TMS-Linux จับภาพหน้าจอผ่าน DRM/KMS หรือ�
 
 `install.sh` ติดตั้ง desktop entry ไว้ที่ `~/.local/share/applications/tms.desktop` (พร้อมไอคอนใน `~/.local/share/icons/hicolor/scalable/apps/tms.svg`) โดยชี้ `Exec` มาที่ตำแหน่งที่ติดตั้งจริง ทำให้ค้นหาเจอในเมนูแอป (Super)
 
-`install.sh` ยังติดตั้ง/อัปเดต DRM/KMS broker (`tmos-tms-kms-broker.service`), polkit action `com.tmos.tms.capture-screen` และไบนารี `tms-kms-broker` ไว้ในระบบ (ต้องยืนยันสิทธิ์ผู้ดูแลระบบ) เพื่อให้จับภาพหน้าจอผ่าน DRM/KMS ได้ ถ้าต้องการติดตั้งเฉพาะ broker ให้รัน `sudo ~/TMWorks/tms/install-kms-broker.sh ~/TMWorks/tms` (หรือข้ามด้วย `TMS_SKIP_BROKER_SETUP=1`)
+`install.sh` ติดตั้ง/อัปเดต Node.js ล่าสุดผ่าน `dnf install -y nodejs` และติดตั้ง/อัปเดต DRM/KMS broker (`tmos-tms-kms-broker.service`), polkit action `com.tmos.tms.capture-screen` และไบนารี `tms-kms-broker` ไว้ในระบบ (ต้องยืนยันสิทธิ์ผู้ดูแลระบบ) เพื่อให้จับภาพหน้าจอผ่าน DRM/KMS ได้ ถ้าต้องการติดตั้งเฉพาะ broker ให้รัน `sudo ~/TMWorks/tms/install-kms-broker.sh ~/TMWorks/tms` (หรือข้ามด้วย `TMS_SKIP_BROKER_SETUP=1`)
 
-แอปมาพร้อม scrcpy 5.0.1 ใน `tools/scrcpy/` ของ bundle และจะค้นหา scrcpy จาก path ใหม่ `~/TMWorks/tms/tools/scrcpy` ก่อน หรือใช้ `TMS_SCRCPY_ROOT` ถ้ากำหนดเอง (ยังรองรับ `/usr/libexec/tmos/scrcpy` เดิม)
+แอปมาพร้อม scrcpy 5.0.1 ใน `tools/scrcpy/` ของ bundle และจะค้นหา scrcpy จาก path ใหม่ `~/TMWorks/tms/tools/scrcpy` หรือใช้ `TMS_SCRCPY_ROOT` ถ้ากำหนดเอง
 
 ตัว launcher จะตรวจสอบ runtime สื่อที่ฝังอยู่และ shared TMA bridge เริ่มเซิร์ฟเวอร์ Node แล้วเปิดหน้าต่าง TMA ด้วย `--app-id TMS --size 1280x720 --open-url`
 

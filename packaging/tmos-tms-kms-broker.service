@@ -1,5 +1,5 @@
 [Unit]
-Description=TMOS TMS DRM/KMS screen capture broker
+Description=TMS DRM/KMS screen capture broker
 Documentation=https://github.com/TM-Forge/TMS-Linux
 After=systemd-logind.service systemd-user-sessions.service
 Wants=systemd-logind.service
@@ -7,7 +7,7 @@ Wants=systemd-logind.service
 [Service]
 Type=notify
 NotifyAccess=main
-ExecStart=/usr/libexec/tmos/tms-kms-broker
+ExecStart=/usr/local/libexec/tms/tms-kms-broker
 ExecStartPost=-/usr/bin/chcon -t tmos_tms_kms_broker_socket_t /run/tmos/tms-kms-broker.sock
 Restart=on-failure
 RestartSec=2
