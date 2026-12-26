@@ -60,44 +60,6 @@ MESA_TAG_VALUE="$(sed -nE 's/^tag=([^[:space:]]+)$/\1/p' "$WORK/mesa/configurati
 [[ "$MESA_TAG_VALUE" == "$MESA_TAG" ]] ||
   die "Mesa-Build config expects $MESA_TAG, but release asset contains ${MESA_TAG_VALUE:-unknown}"
 
-# Mesa-Build's mesa-26.3.2 payload ships dangling libLLVM-18/libLLVM-19/
-# libLLVM-20 symlinks and no libdisplay-info.so.1, while radeonsi/RADV need
-# LLVM 18.1 and display-info 1. Pull the matching Fedora 40 runtime libraries
-# into the Mesa stage when the release asset lacks them so the bundle stays
-# self-contained on newer Fedora systems.
-ensure_compat_library() {
-  local soname=$1 url=$2 expected_sha=$3 rpm_name=$4 pattern=$5
-  local dest="$WORK/mesa/usr/lib64"
-  [[ -e "$dest/$soname" ]] && return 0
-  command -v rpm2cpio >/dev/null 2>&1 && command -v cpio >/dev/null 2>&1 ||
-    die "rpm2cpio and cpio are required to stage $soname"
-  local rpm="$WORK/$rpm_name"
-  local extract="$WORK/compat-$rpm_name"
-  curl -fsSL --retry 3 --retry-delay 2 "$url" -o "$rpm" ||
-    die "failed to download compatibility library package: $url"
-  local actual
-  actual="$(sha256sum "$rpm" | awk '{print $1}')"
-  [[ "$actual" == "$expected_sha" ]] ||
-    die "checksum mismatch for $rpm_name (expected $expected_sha, got $actual)"
-  mkdir -p "$extract"
-  (cd "$extract" && rpm2cpio "$rpm" | cpio -idm --quiet)
-  local copied=0
-  while IFS= read -r lib; do
-    cp -a -- "$lib" "$dest/"
-    copied=1
-  done < <(find "$extract/usr/lib64" -maxdepth 1 -name "$pattern" -print)
-  [[ $copied -eq 1 && -e "$dest/$soname" ]] ||
-    die "compatibility package $rpm_name did not provide $soname"
-}
-ensure_compat_library libLLVM.so.18.1 \
-  'https://archives.fedoraproject.org/pub/archive/fedora/linux/updates/40/Everything/x86_64/Packages/l/llvm-libs-18.1.8-4.fc40.x86_64.rpm' \
-  'ff5a9d1156606ab87a70080162cd178c5e63051537239a68879907a42ebbae46' \
-  'llvm-libs-18.1.8-4.fc40.x86_64.rpm' 'libLLVM.so.18.1*'
-ensure_compat_library libdisplay-info.so.1 \
-  'https://archives.fedoraproject.org/pub/archive/fedora/linux/releases/40/Everything/x86_64/os/Packages/l/libdisplay-info-0.1.1-4.fc40.x86_64.rpm' \
-  '75c8895ce14f0f161a187a64f849dbe80906c84b6b1d2c11d110300f55bef7d2' \
-  'libdisplay-info-0.1.1-4.fc40.x86_64.rpm' 'libdisplay-info.so*'
-
 cp -a "$WORK/ffmpeg/libva/lib64/." "$WORK/libva/lib64/"
 cp -a "$WORK/ffmpeg/libva/share/tmos/." "$WORK/libva/share/tmos/"
 cp -a "$WORK/mesa/libdrm/lib64/." "$WORK/libva/lib64/"
