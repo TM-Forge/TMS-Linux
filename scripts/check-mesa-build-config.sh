@@ -18,10 +18,9 @@ MANIFEST="$RUNTIME_DIR/mesa/manifest.json"
 [[ -r "$MANIFEST" ]] || die "bundled Mesa manifest not found: $MANIFEST"
 actual_tag="$(sed -nE 's/.*"tag"[[:space:]]*:[[:space:]]*"([^"]+)".*/\1/p' "$MANIFEST" | head -n1)"
 actual_version="$(sed -nE 's/.*"version"[[:space:]]*:[[:space:]]*"([^"]+)".*/\1/p' "$MANIFEST" | head -n1)"
-actual_commit="$(sed -nE 's/.*"commit"[[:space:]]*:[[:space:]]*"([^"]+)".*/\1/p' "$MANIFEST" | head -n1)"
 [[ -n "$actual_tag" ]] || die "Mesa manifest has no tag: $MANIFEST"
 [[ "$actual_tag" == "$MESA_TAG" ]] ||
   die "Mesa-Build config expects $MESA_TAG, but the fetched runtime has $actual_tag; build and publish the configured Mesa-Build version first"
 
-printf 'Mesa-Build config matches runtime: %s (version %s, commit %s)\n' \
-  "$actual_tag" "${actual_version:-unknown}" "${actual_commit:-unknown}"
+printf 'Mesa-Build config matches runtime: %s (version %s)\n' \
+  "$actual_tag" "${actual_version:-unknown}"
