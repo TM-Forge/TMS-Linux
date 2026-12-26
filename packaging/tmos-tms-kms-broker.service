@@ -8,6 +8,7 @@ Wants=systemd-logind.service
 Type=notify
 NotifyAccess=main
 ExecStart=/usr/libexec/tmos/tms-kms-broker
+ExecStartPost=-/usr/bin/chcon -t tmos_tms_kms_broker_socket_t /run/tmos/tms-kms-broker.sock
 Restart=on-failure
 RestartSec=2
 RuntimeDirectory=tmos

@@ -1,0 +1,24 @@
+module tmos_tms_kms_broker 1.0;
+
+require {
+    attribute file_type;
+    type user_t;
+    type unconfined_service_t;
+    class unix_stream_socket { connectto read write getattr ioctl create bind listen accept setopt shutdown };
+    class sock_file { create open read write getattr setattr unlink relabelfrom relabelto ioctl };
+    class fd { use };
+}
+
+type tmos_tms_kms_broker_socket_t;
+typeattribute tmos_tms_kms_broker_socket_t file_type;
+
+# Desktop apps may connect to the broker socket; peer UID, active Wayland
+# session and Polkit authorization are checked by the broker itself.
+allow user_t tmos_tms_kms_broker_socket_t:unix_stream_socket { connectto read write getattr ioctl };
+allow user_t tmos_tms_kms_broker_socket_t:sock_file { open read write getattr ioctl };
+
+# The unconfined systemd service creates/chowns the socket and labels it via
+# the unit's ExecStartPost.
+allow unconfined_service_t tmos_tms_kms_broker_socket_t:unix_stream_socket { create bind listen accept read write getattr setopt shutdown };
+allow unconfined_service_t tmos_tms_kms_broker_socket_t:sock_file { create open read write getattr setattr unlink relabelfrom relabelto ioctl };
+allow unconfined_service_t tmos_tms_kms_broker_socket_t:fd use;

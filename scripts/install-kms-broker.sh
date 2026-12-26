@@ -16,7 +16,9 @@ BUNDLE="$(cd -- "$BUNDLE" && pwd)"
 BROKER_SRC="$BUNDLE/tools/tms-kms-broker"
 UNIT_SRC="$BUNDLE/packaging/tmos-tms-kms-broker.service"
 POLICY_SRC="$BUNDLE/packaging/com.tmos.tms.capture-screen.policy"
+SELINUX_SRC="$BUNDLE/packaging/tmos_tms_kms_broker.pp"
 BROKER_DST="/usr/libexec/tmos/tms-kms-broker"
+SELINUX_DST="/usr/share/selinux/packages/tmos_tms_kms_broker.pp"
 UNIT_DST="/etc/systemd/system/tmos-tms-kms-broker.service"
 POLICY_DST="/usr/share/polkit-1/actions/com.tmos.tms.capture-screen.policy"
 SOCKET="/run/tmos/tms-kms-broker.sock"
@@ -76,6 +78,20 @@ install_file() {
 install_file "$BROKER_SRC" "$BROKER_DST" 0755
 install_file "$POLICY_SRC" "$POLICY_DST" 0644
 install_file "$UNIT_SRC" "$UNIT_DST" 0644
+
+if command -v semodule >/dev/null 2>&1 && [[ -d /sys/fs/selinux ]]; then
+  [[ -f "$SELINUX_SRC" ]] || die "missing SELinux policy module: $SELINUX_SRC"
+  selinux_changed=0
+  if ! cmp -s -- "$SELINUX_SRC" "$SELINUX_DST" 2>/dev/null; then
+    install -d -m 0755 /usr/share/selinux/packages
+    install -m 0644 -- "$SELINUX_SRC" "$SELINUX_DST"
+    selinux_changed=1
+  fi
+  if (( selinux_changed )) || ! semodule -l 2>/dev/null | grep -q '^tmos_tms_kms_broker'; then
+    semodule -i "$SELINUX_DST" || die "could not install SELinux policy module"
+    changed=1
+  fi
+fi
 
 if command -v restorecon >/dev/null 2>&1; then
   restorecon -F "$BROKER_DST" "$UNIT_DST" "$POLICY_DST" >/dev/null 2>&1 || true
