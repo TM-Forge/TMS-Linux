@@ -31,7 +31,9 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y \
             build-essential pkg-config libegl-dev libgles-dev libdrm-dev \
-            libvulkan-dev libva-dev ca-certificates curl rpm2cpio cpio
+            libvulkan-dev libva-dev ca-certificates curl rpm2cpio cpio \
+            libmp3lame0 libharfbuzz0b libfreetype6 libssl3t64 libglib2.0-0t64 \
+            libpng16-16t64 libbz2-1.0 libbrotli1 libgraphite2-3 libpcre2-8-0
 
       - name: Build TMS with released TMA-Linux runtime
         run: |
