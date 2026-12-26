@@ -33,7 +33,8 @@ jobs:
                 libglvnd-devel libdrm-devel vulkan-loader-devel libva-devel \
                 nodejs desktop-file-utils curl tar gzip ca-certificates \
                 sdl2-compat lame-libs freetype harfbuzz openssl-libs \
-                zlib-ng-compat libzstd expat libxml2
+                zlib-ng-compat libzstd expat libxml2 \
+                nspr nss dbus-libs libxkbcommon mesa-libgbm systemd-libs
               chmod +x build.sh pack.sh update.sh run-tms.sh scripts/*.sh
               ./build.sh
               chown -R "$(stat -c %u:%g /workspace)" /workspace/.tmos-ci
