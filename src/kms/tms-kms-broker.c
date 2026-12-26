@@ -823,7 +823,9 @@ int main(void) {
   if (mkdir("/run/tmos", 0755) != 0 && errno != EEXIST) { perror("mkdir /run/tmos"); return 1; }
   struct stat dir_st;
   if (lstat("/run/tmos", &dir_st) != 0 || !S_ISDIR(dir_st.st_mode) || dir_st.st_uid != 0) { fprintf(stderr, "unsafe /run/tmos directory\n"); return 1; }
-  struct group *render = getgrnam("render"); if (!render) { fprintf(stderr, "render group is missing\n"); return 1; }
+  /* The socket is reachable by the desktop user (who is normally not in the
+     render group on Fedora); every request is still authorized below using
+     SO_PEERCRED, the active Wayland session check and Polkit for capture. */
   struct stat old;
   if (lstat(TMS_KMS_SOCKET, &old) == 0) {
     if (!S_ISSOCK(old.st_mode) || old.st_uid != 0) { fprintf(stderr, "refusing to remove an unsafe KMS socket path\n"); return 1; }
@@ -832,7 +834,7 @@ int main(void) {
   int server = socket(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0); if (server < 0) { perror("socket"); return 1; }
   struct sockaddr_un address; memset(&address, 0, sizeof(address)); address.sun_family = AF_UNIX;
   snprintf(address.sun_path, sizeof(address.sun_path), "%s", TMS_KMS_SOCKET);
-  if (bind(server, (struct sockaddr *)&address, sizeof(address)) != 0 || chown(TMS_KMS_SOCKET, 0, render->gr_gid) != 0 || chmod(TMS_KMS_SOCKET, 0660) != 0 || listen(server, 8) != 0) {
+  if (bind(server, (struct sockaddr *)&address, sizeof(address)) != 0 || chmod(TMS_KMS_SOCKET, 0666) != 0 || listen(server, 8) != 0) {
     perror("bind KMS socket"); close(server); unlink(TMS_KMS_SOCKET); return 1;
   }
   if (notify_systemd_ready() != 0) {

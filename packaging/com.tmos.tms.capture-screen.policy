@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC
+ "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "https://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<policyconfig>
+  <vendor>TM-Forge</vendor>
+  <vendor_url>https://github.com/TM-Forge/TMS-Linux</vendor_url>
+  <action id="com.tmos.tms.capture-screen">
+    <description>Capture the screen with TMS DRM/KMS</description>
+    <message>Authentication is required to capture the screen with TMS</message>
+    <icon_name>video-display</icon_name>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+  </action>
+</policyconfig>

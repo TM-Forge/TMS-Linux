@@ -37,10 +37,11 @@ OUT="$DIST/tms-$VER"
 CLIENT_TMP="$(mktemp "${TMPDIR:-/tmp}/tms-kms-client.XXXXXX")"
 GPU_PROBE_TMP="$(mktemp "${TMPDIR:-/tmp}/tms-kms-gpu-probe.XXXXXX")"
 MEDIA_TMP="$(mktemp "${TMPDIR:-/tmp}/tms-kms-media.XXXXXX")"
+BROKER_TMP="$(mktemp "${TMPDIR:-/tmp}/tms-kms-broker.XXXXXX")"
 GPU_TMP="$(mktemp "${TMPDIR:-/tmp}/libtms-kms-gpu.XXXXXX")"
 GPU_ABI_TMP="$(mktemp "${TMPDIR:-/tmp}/libtms-kms-gpu-abi.XXXXXX")"
 MEDIA_ABI_TMP="$(mktemp "${TMPDIR:-/tmp}/tms-kms-media-abi.XXXXXX")"
-trap 'rm -f "$CLIENT_TMP" "$GPU_PROBE_TMP" "$MEDIA_TMP" "$GPU_TMP" "$GPU_ABI_TMP" "$MEDIA_ABI_TMP"' EXIT
+trap 'rm -f "$CLIENT_TMP" "$GPU_PROBE_TMP" "$MEDIA_TMP" "$BROKER_TMP" "$GPU_TMP" "$GPU_ABI_TMP" "$MEDIA_ABI_TMP"' EXIT
 GPU_ABI="$(sed -n 's/^#define TMS_KMS_GPU_COMPOSITOR_ABI_VERSION \([0-9][0-9]*\)u$/\1/p' \
   "$ROOT/src/media/kms-gpu-compositor.h")"
 [[ "$GPU_ABI" =~ ^[0-9]+$ ]] || die "could not determine the KMS GPU compositor ABI version"
@@ -61,6 +62,15 @@ if command -v cc >/dev/null; then
   # source cache. Always rebuild this small engine so update cannot preserve a
   # stale media binary merely because the SDK directory has not been materialized.
   "$ROOT/scripts/build-kms-media.sh" "$MEDIA_TMP"
+  if command -v pkg-config >/dev/null && pkg-config --exists gio-2.0 libdrm; then
+    cc -std=c17 -O2 -Wall -Wextra -Werror \
+      $(pkg-config --cflags gio-2.0 libdrm) "$ROOT/src/kms/tms-kms-broker.c" \
+      -o "$BROKER_TMP" $(pkg-config --libs gio-2.0 libdrm) -pthread
+  else
+    [[ -x "$OUT/tools/tms-kms-broker" ]] || \
+      die "GLib/GIO development files are unavailable and no KMS broker is bundled"
+    cp "$OUT/tools/tms-kms-broker" "$BROKER_TMP"
+  fi
   if command -v pkg-config >/dev/null && pkg-config --exists egl glesv2 libdrm vulkan; then
     cc -std=c17 -O2 -Wall -Wextra -Werror -fPIC -shared -Wl,-z,defs \
       $(pkg-config --cflags egl glesv2 libdrm vulkan) "$ROOT/src/media/kms-gpu-compositor.c" "$ROOT/src/media/kms-vulkan-copy.c" \
@@ -91,6 +101,15 @@ else
      "$(cat "$OUT/tools/libtms-kms-gpu.so.abi")" == "$GPU_ABI" ]] || \
     die "KMS GPU compositor is missing or incompatible and cc is unavailable"
   cp "$OUT/tools/libtms-kms-gpu.so" "$GPU_TMP"
+  if [[ -x "$OUT/tools/tms-kms-broker" ]]; then
+    cp "$OUT/tools/tms-kms-broker" "$BROKER_TMP"
+  elif command -v cc >/dev/null && command -v pkg-config >/dev/null && pkg-config --exists gio-2.0 libdrm; then
+    cc -std=c17 -O2 -Wall -Wextra -Werror \
+      $(pkg-config --cflags gio-2.0 libdrm) "$ROOT/src/kms/tms-kms-broker.c" \
+      -o "$BROKER_TMP" $(pkg-config --libs gio-2.0 libdrm) -pthread
+  else
+    die "KMS broker is missing and GLib/GIO development files are unavailable"
+  fi
 fi
 printf '%s\n' "$GPU_ABI" >"$GPU_ABI_TMP"
 FFMPEG_RUNTIME_LIBS="$OUT/runtime/ffmpeg/lib"
@@ -100,7 +119,7 @@ chmod +x "$CLIENT_TMP"
 
 printf 'Updating the Node.js app in %s …\n' "$OUT"
 
-rm -rf "$OUT/src" "$OUT/web" "$OUT/tools/scrcpy"
+rm -rf "$OUT/src" "$OUT/web"
 rm -f "$OUT/tools/tms-desktop-capture"
 cp -a "$ROOT/src"        "$OUT/src"
 cp -a "$ROOT/web"        "$OUT/web"
@@ -110,14 +129,20 @@ cp "$ROOT/scripts/check-ffmpeg-runtime.sh" "$OUT/check-ffmpeg-runtime.sh"
 cp "$ROOT/scripts/check-native-bridge.sh" "$OUT/check-native-bridge.sh"
 cp "$ROOT/TMS.desktop"   "$OUT/TMS.desktop"
 cp "$ROOT/web/favicon.svg" "$OUT/favicon.svg"
+cp "$ROOT/install.sh" "$OUT/install.sh"
+rm -rf "$OUT/packaging"
+cp -a "$ROOT/packaging" "$OUT/packaging"
+cp "$ROOT/scripts/install-kms-broker.sh" "$OUT/install-kms-broker.sh"
 
-chmod +x "$OUT/run-tms.sh" "$OUT/check-ffmpeg-runtime.sh" "$OUT/check-native-bridge.sh"
+chmod +x "$OUT/run-tms.sh" "$OUT/check-ffmpeg-runtime.sh" "$OUT/check-native-bridge.sh" "$OUT/install.sh" "$OUT/install-kms-broker.sh"
 mkdir -p "$OUT/tools"
 cp "$CLIENT_TMP" "$OUT/tools/tms-kms-client"
 chmod +x "$OUT/tools/tms-kms-client"
 cp "$GPU_PROBE_TMP" "$OUT/tools/tms-kms-gpu-probe"
 chmod 0755 "$OUT/tools/tms-kms-gpu-probe"
 cp "$MEDIA_TMP" "$OUT/tools/tms-kms-media"
+cp "$BROKER_TMP" "$OUT/tools/tms-kms-broker"
+chmod 0755 "$OUT/tools/tms-kms-broker"
 cp "$MEDIA_ABI_TMP" "$OUT/tools/tms-kms-media.abi"
 chmod 0755 "$OUT/tools/tms-kms-media"
 chmod 0644 "$OUT/tools/tms-kms-media.abi"
@@ -134,4 +159,4 @@ tar -C "$DIST" -czf "$DIST/tms-$VER.tar.gz" "tms-$VER"
 
 printf '\n  folder    %s  (%s)\n' "$OUT" "$(du -sh --apparent-size "$OUT" | cut -f1)"
 printf '  tarball   %s  (%s)\n' "$DIST/tms-$VER.tar.gz" "$(du -sh "$DIST/tms-$VER.tar.gz" | cut -f1)"
-printf '  node app synced; scrcpy comes from TMOS; tma binary untouched\n'
+printf '  node app synced; bundled scrcpy kept; tma binary untouched\n'

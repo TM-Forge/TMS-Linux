@@ -76,6 +76,14 @@ if [[ -f "$DESKTOP_SRC" ]]; then
   printf 'ติดตั้ง desktop entry แล้วที่: %s\n' "$DESKTOP_FINAL"
 fi
 
+# Install/refresh the root DRM/KMS broker used for screen capture. This asks
+# for administrator authentication (sudo in a terminal, pkexec otherwise).
+if [[ "${TMS_SKIP_BROKER_SETUP:-0}" != 1 && -x "$DEST/install-kms-broker.sh" && -f "$DEST/tools/tms-kms-broker" ]]; then
+  if ! "$DEST/install-kms-broker.sh" "$DEST"; then
+    printf 'warning: could not install the TMS DRM/KMS broker; run manually: sudo %s/install-kms-broker.sh %s\n' "$DEST" "$DEST" >&2
+  fi
+fi
+
 printf 'ติดตั้ง %s แล้วที่: %s\n' "$APP_NAME" "$DEST"
 if [[ -x "$DEST/$LAUNCHER" ]]; then
   printf 'รันได้ด้วย: %s\n' "$DEST/$LAUNCHER"

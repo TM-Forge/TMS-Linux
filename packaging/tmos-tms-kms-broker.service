@@ -1,0 +1,25 @@
+[Unit]
+Description=TMOS TMS DRM/KMS screen capture broker
+Documentation=https://github.com/TM-Forge/TMS-Linux
+After=systemd-logind.service systemd-user-sessions.service
+Wants=systemd-logind.service
+
+[Service]
+Type=notify
+NotifyAccess=main
+ExecStart=/usr/libexec/tmos/tms-kms-broker
+Restart=on-failure
+RestartSec=2
+RuntimeDirectory=tmos
+RuntimeDirectoryMode=0755
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=full
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_NETLINK
+
+[Install]
+WantedBy=multi-user.target

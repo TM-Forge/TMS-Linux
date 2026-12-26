@@ -30,16 +30,18 @@ command -v node >/dev/null || die "node is required to read the version"
 command -v cc >/dev/null || die "cc is required to build the DRM/KMS tools"
 command -v pkg-config >/dev/null || die "pkg-config is required to build the DRM/KMS tools"
 pkg-config --exists egl glesv2 libdrm vulkan || die "EGL, GLES2, libdrm and Vulkan development files are required to build the KMS GPU compositor"
+pkg-config --exists gio-2.0 || die "GLib/GIO development files are required to build the KMS broker"
 
 CLIENT_TMP="$(mktemp "${TMPDIR:-/tmp}/tms-kms-client.XXXXXX")"
 GPU_PROBE_TMP="$(mktemp "${TMPDIR:-/tmp}/tms-kms-gpu-probe.XXXXXX")"
 MEDIA_TMP="$(mktemp "${TMPDIR:-/tmp}/tms-kms-media.XXXXXX")"
+BROKER_TMP="$(mktemp "${TMPDIR:-/tmp}/tms-kms-broker.XXXXXX")"
 GPU_TMP="$(mktemp "${TMPDIR:-/tmp}/libtms-kms-gpu.XXXXXX")"
 GPU_ABI_TMP="$(mktemp "${TMPDIR:-/tmp}/libtms-kms-gpu-abi.XXXXXX")"
 MEDIA_ABI_TMP="$(mktemp "${TMPDIR:-/tmp}/tms-kms-media-abi.XXXXXX")"
 RUNTIME_TMP="$(mktemp -d "${TMPDIR:-/tmp}/tms-bundled-runtime.XXXXXX")"
 SDK_TMP="$(mktemp -d "${TMPDIR:-/tmp}/tms-ffmpeg-sdk.XXXXXX")"
-trap 'rm -f "$CLIENT_TMP" "$GPU_PROBE_TMP" "$MEDIA_TMP" "$GPU_TMP" "$GPU_ABI_TMP" "$MEDIA_ABI_TMP"; rm -rf "$RUNTIME_TMP" "$SDK_TMP"' EXIT
+trap 'rm -f "$CLIENT_TMP" "$GPU_PROBE_TMP" "$MEDIA_TMP" "$BROKER_TMP" "$GPU_TMP" "$GPU_ABI_TMP" "$MEDIA_ABI_TMP"; rm -rf "$RUNTIME_TMP" "$SDK_TMP"' EXIT
 "$ROOT/scripts/fetch-bundled-media.sh" "$RUNTIME_TMP"
 mkdir -p "$SDK_TMP/usr/include" "$SDK_TMP/usr/lib64/pkgconfig"
 cp -a "$RUNTIME_TMP/ffmpeg/include/." "$SDK_TMP/usr/include/"
@@ -53,6 +55,9 @@ cc -std=c17 -O2 -Wall -Wextra -Werror \
   "$ROOT/src/media/kms-gpu-compositor.c" "$ROOT/src/media/kms-vulkan-copy.c" "$ROOT/src/media/tms-kms-gpu-probe.c" \
   -o "$GPU_PROBE_TMP" $(pkg-config --libs egl glesv2 libdrm vulkan)
 "$ROOT/scripts/build-kms-media.sh" "$MEDIA_TMP"
+cc -std=c17 -O2 -Wall -Wextra -Werror \
+  $(pkg-config --cflags gio-2.0 libdrm) "$ROOT/src/kms/tms-kms-broker.c" \
+  -o "$BROKER_TMP" $(pkg-config --libs gio-2.0 libdrm) -pthread
 FFMPEG_RUNTIME_LIBS="$RUNTIME_TMP/ffmpeg/lib"
 LD_LIBRARY_PATH="$FFMPEG_RUNTIME_LIBS${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
   "$MEDIA_TMP" --version >"$MEDIA_ABI_TMP"
@@ -84,8 +89,14 @@ mkdir -p "$OUT/runtime"
 cp -a "$RUNTIME_TMP/." "$OUT/runtime/"
 
 # TMS server, interface, TikTok gateway and metadata. The Android scene uses
-# the scrcpy tools installed by TMOS under /usr/libexec/tmos/scrcpy.
-rm -rf "$OUT/src" "$OUT/web" "$OUT/TTS"
+# the scrcpy tools bundled under tools/scrcpy.
+SCRCPY_WORK_ROOT="${TMOS_APP_WORK_ROOT:-$ROOT/.tmos-cache}"
+SCRCPY_STAGE="$SCRCPY_WORK_ROOT/TMS/scrcpy"
+node "$ROOT/scripts/update-scrcpy-for-image.mjs"
+for required in adb scrcpy scrcpy-server; do
+  [[ -f "$SCRCPY_STAGE/$required" ]] || die "bundled scrcpy is missing $required in $SCRCPY_STAGE"
+done
+rm -rf "$OUT/src" "$OUT/web" "$OUT/TTS" "$OUT/tools/scrcpy"
 cp -a "$ROOT/src" "$OUT/src"
 cp -a "$ROOT/web" "$OUT/web"
 cp -a "$ROOT/TTS" "$OUT/TTS"
@@ -97,8 +108,11 @@ cp "$ROOT/scripts/check-native-bridge.sh" "$OUT/check-native-bridge.sh"
 cp "$ROOT/TMS.desktop" "$OUT/TMS.desktop"
 cp "$ROOT/web/favicon.svg" "$OUT/favicon.svg"
 cp "$TMOS_SCRIPTS/app-process.cjs" "$TMOS_SCRIPTS/managed_app_lifecycle.sh" "$OUT/"
+cp -a "$ROOT/packaging" "$OUT/packaging"
+cp "$ROOT/scripts/install-kms-broker.sh" "$OUT/install-kms-broker.sh"
+cp -a "$SCRCPY_STAGE" "$OUT/tools/scrcpy"
 
-chmod +x "$OUT/run-tms.sh" "$OUT/check-ffmpeg-runtime.sh" "$OUT/check-native-bridge.sh" "$OUT/tma"
+chmod +x "$OUT/run-tms.sh" "$OUT/check-ffmpeg-runtime.sh" "$OUT/check-native-bridge.sh" "$OUT/tma" "$OUT/install-kms-broker.sh" "$OUT/tools/scrcpy/adb" "$OUT/tools/scrcpy/scrcpy"
 
 rm -f "$OUT/tools/tms-desktop-capture"
 cp "$CLIENT_TMP" "$OUT/tools/tms-kms-client"
@@ -106,6 +120,8 @@ chmod +x "$OUT/tools/tms-kms-client"
 cp "$GPU_PROBE_TMP" "$OUT/tools/tms-kms-gpu-probe"
 chmod 0755 "$OUT/tools/tms-kms-gpu-probe"
 cp "$MEDIA_TMP" "$OUT/tools/tms-kms-media"
+cp "$BROKER_TMP" "$OUT/tools/tms-kms-broker"
+chmod 0755 "$OUT/tools/tms-kms-broker"
 cp "$MEDIA_ABI_TMP" "$OUT/tools/tms-kms-media.abi"
 chmod 0755 "$OUT/tools/tms-kms-media"
 chmod 0644 "$OUT/tools/tms-kms-media.abi"

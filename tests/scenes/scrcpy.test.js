@@ -1,6 +1,6 @@
 import test from'node:test';import assert from'node:assert/strict';import{EventEmitter}from'node:events';import{PassThrough}from'node:stream';
 import fs from'node:fs';import os from'node:os';import path from'node:path';
-import{normalizePhone,parseDevices,serverArgs,MAX_SCRCPY_BITRATE,DEFAULT_SCRCPY_BITRATE,SCRCPY_MAX_FPS,createPhoneManager,SCRCPY_ROOT}from'../../src/scenes/scrcpy.js';
+import{normalizePhone,parseDevices,serverArgs,MAX_SCRCPY_BITRATE,DEFAULT_SCRCPY_BITRATE,SCRCPY_MAX_FPS,createPhoneManager,SCRCPY_ROOT,resolveScrcpyRoot}from'../../src/scenes/scrcpy.js';
 import{tmosFfmpegEnv}from'../../src/stream/ffmpeg.js';
 test('scrcpy defaults to 30 FPS and accepts the shared 60 FPS mode',()=>{assert.equal(DEFAULT_SCRCPY_BITRATE,50000000);assert.equal(SCRCPY_MAX_FPS,30);assert.equal(normalizePhone({}).bitrate,50000000);assert.equal(normalizePhone({bitrate:2147483647}).bitrate,50000000);const args=serverArgs({serial:'ABC',remote:'/data/local/tmp/test.jar',scid:'01234567',bitrate:MAX_SCRCPY_BITRATE});assert.ok(args.includes('control=false'));assert.ok(args.includes('audio=false'));assert.ok(!args.includes('raw_stream=true'));assert.ok(args.includes('video_bit_rate=50000000'));assert.ok(args.includes('max_fps=30'));assert.ok(serverArgs({serial:'ABC',remote:'/data/local/tmp/test.jar',scid:'01234567',bitrate:MAX_SCRCPY_BITRATE,fps:60}).includes('max_fps=60'));assert.throws(()=>serverArgs({serial:'ABC',remote:'/x',scid:'1',bitrate:1,fps:45}),/30 or 60/);assert.ok(!args.includes('control=true'));});
 test('device list distinguishes authorization and validates serial/geometry',()=>{assert.deepEqual(parseDevices('List of devices attached\nABC device product:p model:Pixel_9 device:x\nDEF unauthorized\n'),[{serial:'ABC',state:'device',model:'Pixel 9'},{serial:'DEF',state:'unauthorized',model:'DEF'}]);for(const patch of[{serial:'bad\nserial'},{bitrate:0},{bitrate:1.5},{width:1},{control:true}])assert.throws(()=>normalizePhone(patch));});
@@ -64,4 +64,18 @@ test('scrcpy audio diagnostics stay inside the logger when its client exits',asy
  const m=createPhoneManager({runner,spawnFn,logger,displayProvider:async()=>'000000010000002a',systemScrcpyRoot:systemRoot});
  try{await m.start({serial:'ABC'});const audio=children.find(item=>item.file===path.join(systemRoot,'scrcpy'));assert.ok(audio);audio.c.stderr.write('audio capture unavailable');audio.c.emit('close',1,'exit');assert.ok(logs.some(item=>item.message==='Android audio forwarding stopped'&&item.meta.message.includes('audio capture unavailable')));}
  finally{m.stop();fs.rmSync(systemRoot,{recursive:true,force:true});}
+});
+test('scrcpy finds bundled tools under the new tools/scrcpy path',()=>{
+ const root=fs.mkdtempSync(path.join(os.tmpdir(),'tms-scrcpy-root-'));
+ try{
+  const bundled=path.join(root,'tools','scrcpy');fs.mkdirSync(bundled,{recursive:true});
+  for(const name of['adb','scrcpy','scrcpy-server'])fs.writeFileSync(path.join(bundled,name),'tool');
+  assert.equal(resolveScrcpyRoot({},root),bundled);
+  const custom=path.join(root,'custom-scrcpy');fs.mkdirSync(custom);for(const name of['adb','scrcpy','scrcpy-server'])fs.writeFileSync(path.join(custom,name),'tool');
+  assert.equal(resolveScrcpyRoot({TMS_SCRCPY_ROOT:custom},root),custom);
+  fs.rmSync(path.join(bundled,'scrcpy'));
+  assert.equal(resolveScrcpyRoot({TMS_SCRCPY_ROOT:custom},root),custom);
+  fs.rmSync(path.join(custom,'scrcpy'));
+  assert.equal(resolveScrcpyRoot({},root),path.join(root,'tools','scrcpy'));
+ }finally{fs.rmSync(root,{recursive:true,force:true});}
 });

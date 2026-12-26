@@ -7,6 +7,7 @@ import net from 'node:net';
 import { promisify } from 'node:util';
 import { ValidationError } from '../core/errors.js';
 import { mediaRuntimeEnv } from '../media/runtime-env.js';
+import { PROJECT_ROOT } from '../core/config.js';
 import { fileURLToPath } from 'node:url';
 
 const execute = promisify(execFile);
@@ -16,7 +17,24 @@ export const MAX_SCRCPY_BITRATE = 50000000;
 export const DEFAULT_SCRCPY_BITRATE = 50000000;
 export const SCRCPY_MAX_FPS = 30;
 export const SUPPORTED_SCRCPY_FPS = Object.freeze([30, 60]);
-export const SCRCPY_ROOT = process.env.TMS_SCRCPY_ROOT || '/usr/libexec/tmos/scrcpy';
+const SCRCPY_REQUIRED_FILES = ['adb', 'scrcpy', 'scrcpy-server'];
+function hasScrcpyTools(root) {
+  return SCRCPY_REQUIRED_FILES.every((name) => fs.existsSync(path.join(root, name)));
+}
+// Prefer the scrcpy tools bundled with the app at tools/scrcpy (new
+// ~/TMWorks/tms layout), then keep working with the legacy system path.
+export function resolveScrcpyRoot(env = process.env, projectRoot = PROJECT_ROOT) {
+  const explicit = typeof env.TMS_SCRCPY_ROOT === 'string' ? env.TMS_SCRCPY_ROOT.trim() : '';
+  const bundled = path.join(projectRoot, 'tools', 'scrcpy');
+  const candidates = [
+    explicit,
+    bundled,
+    path.join(projectRoot, 'scrcpy'),
+    '/usr/libexec/tmos/scrcpy',
+  ].filter(Boolean);
+  return candidates.find(hasScrcpyTools) || explicit || bundled;
+}
+export const SCRCPY_ROOT = resolveScrcpyRoot();
 const DEFAULTS = { serial: '', bitrate: DEFAULT_SCRCPY_BITRATE, x: 20, y: 20, width: 360, height: 640 };
 export function normalizePhone(value, current = DEFAULTS) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new ValidationError('Android scene settings must be an object');
@@ -42,7 +60,7 @@ export function serverArgs({ serial, remote, scid, bitrate, fps = SCRCPY_MAX_FPS
   // session-size changes remain available to the native media path.
   return ['-s',serial,'shell',`CLASSPATH=${remote}`,'app_process','/','com.genymobile.scrcpy.Server',version,`scid=${scid}`,'log_level=info','tunnel_forward=true','audio=false','control=false','clipboard_autosync=false','power_on=false','cleanup=true','video_codec=h264',`video_bit_rate=${bitrate}`,`max_fps=${fps}`,'video_codec_options=i-frame-interval=1'];
 }
-export function createPhoneManager({dataDir,mediaEnginePath=fileURLToPath(new URL('../../tools/tms-kms-media',import.meta.url)),displayProvider=null,systemScrcpyRoot=SCRCPY_ROOT,runner=execute,spawnFn=spawn,connectFn=net.createConnection,logger=null,initialFps=SCRCPY_MAX_FPS}={}){
+export function createPhoneManager({dataDir,mediaEnginePath=fileURLToPath(new URL('../../tools/tms-kms-media',import.meta.url)),displayProvider=null,systemScrcpyRoot=resolveScrcpyRoot(),runner=execute,spawnFn=spawn,connectFn=net.createConnection,logger=null,initialFps=SCRCPY_MAX_FPS}={}){
   const file=dataDir?path.join(dataDir,'android-scene.json'):null;
   let settings={...DEFAULTS};try{if(file&&fs.existsSync(file)){const saved=JSON.parse(fs.readFileSync(file,'utf8'));if(saved.bitrate===12000000)saved.bitrate=DEFAULT_SCRCPY_BITRATE;settings=normalizePhone(saved);}}catch{}
   const adb=path.join(systemScrcpyRoot,'adb'),serverFile=path.join(systemScrcpyRoot,'scrcpy-server'),scrcpyClient=path.join(systemScrcpyRoot,'scrcpy');

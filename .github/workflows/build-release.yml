@@ -30,7 +30,7 @@ jobs:
             bash -euxo pipefail -c '
               dnf install -y --setopt=install_weak_deps=False \
                 gcc binutils pkgconf-pkg-config \
-                libglvnd-devel libdrm-devel vulkan-loader-devel libva-devel \
+                libglvnd-devel libdrm-devel vulkan-loader-devel libva-devel glib2-devel \
                 nodejs desktop-file-utils curl tar gzip ca-certificates \
                 sdl2-compat lame-libs freetype harfbuzz openssl-libs \
                 zlib-ng-compat libzstd expat libxml2 \
