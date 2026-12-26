@@ -10,42 +10,40 @@ jobs:
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 120
-    env:
-      TMOS_CLI_SESSION: '1'
-      TMOS_SOURCE_ROOT: ${{ github.workspace }}
-      TMOS_DATA_ROOT: ${{ github.workspace }}/.tmos-ci/TMOS-data
-      TMOS_APP_WORK_ROOT: ${{ github.workspace }}/.tmos-ci/TMOS-data/work/apps
-      TMOS_APP_OUTPUT_ROOT: ${{ github.workspace }}/.tmos-ci/TMOS-data/output/apps
-      GITHUB_TOKEN: ${{ github.token }}
     steps:
       - name: Checkout TMS-Linux
         uses: actions/checkout@v4
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-
-      - name: Install native build dependencies
+      - name: Build TMS in Fedora 45
         run: |
-          sudo apt-get update
-          sudo apt-get install -y \
-            build-essential pkg-config libegl-dev libgles-dev libdrm-dev \
-            libvulkan-dev libva-dev ca-certificates curl \
-            libmp3lame0 libharfbuzz0b libfreetype6 libssl3t64 libglib2.0-0t64 \
-            libpng16-16t64 libbz2-1.0 libbrotli1 libgraphite2-3 libpcre2-8-0 \
-            libsdl2-2.0-0
-
-      - name: Build TMS with released TMA-Linux runtime
-        run: |
-          chmod +x build.sh pack.sh update.sh run-tms.sh scripts/*.sh
-          ./build.sh
+          set -euo pipefail
+          docker run --rm \
+            -e TMOS_CLI_SESSION=1 \
+            -e TMOS_SOURCE_ROOT=/workspace \
+            -e TMOS_DATA_ROOT=/workspace/.tmos-ci/TMOS-data \
+            -e TMOS_APP_WORK_ROOT=/workspace/.tmos-ci/TMOS-data/work/apps \
+            -e TMOS_APP_OUTPUT_ROOT=/workspace/.tmos-ci/TMOS-data/output/apps \
+            -e GITHUB_TOKEN="${GITHUB_TOKEN:-}" \
+            -v "$GITHUB_WORKSPACE:/workspace" \
+            -w /workspace \
+            fedora:45 \
+            bash -euxo pipefail -c '
+              dnf install -y --setopt=install_weak_deps=False \
+                gcc binutils pkgconf-pkg-config \
+                libglvnd-devel libdrm-devel vulkan-loader-devel libva-devel \
+                nodejs desktop-file-utils curl tar gzip ca-certificates \
+                sdl2-compat lame-libs freetype harfbuzz openssl-libs \
+                zlib-ng-compat libzstd expat libxml2
+              chmod +x build.sh pack.sh update.sh run-tms.sh scripts/*.sh
+              ./build.sh
+              chown -R "$(stat -c %u:%g /workspace)" /workspace/.tmos-ci
+            '
 
       - name: Package release asset
         run: |
           set -euo pipefail
           VERSION="$(tr -d '[:space:]' < APP_VERSION)"
-          SRC="$TMOS_APP_OUTPUT_ROOT/TMS/tms-$VERSION.tar.gz"
+          SRC=".tmos-ci/TMOS-data/output/apps/TMS/tms-$VERSION.tar.gz"
           [[ -s "$SRC" ]] || { echo "TMS package missing: $SRC" >&2; exit 1; }
           cp "$SRC" "tms-linux-$VERSION.tar.gz"
           sha256sum "tms-linux-$VERSION.tar.gz" > "tms-linux-$VERSION.tar.gz.sha256"
