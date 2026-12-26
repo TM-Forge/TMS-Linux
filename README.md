@@ -28,15 +28,15 @@ TMS-Linux จับภาพหน้าจอผ่าน DRM/KMS หรือ�
 ## วิธีรัน
 
 ```bash
-./install.sh          # ติดตั้งไปที่ ~/TMWorks/tms และแทนที่ของเดิมถ้ามีอยู่แล้ว
-~/TMWorks/tms/run-tms.sh
+./install.sh          # ติดตั้งไปที่ ~/TM-Forge/tms และแทนที่ของเดิมถ้ามีอยู่แล้ว
+~/TM-Forge/tms/run-tms.sh
 ```
 
 `install.sh` ติดตั้ง desktop entry ไว้ที่ `~/.local/share/applications/tms.desktop` (พร้อมไอคอนใน `~/.local/share/icons/hicolor/scalable/apps/tms.svg`) โดยชี้ `Exec` มาที่ตำแหน่งที่ติดตั้งจริง ทำให้ค้นหาเจอในเมนูแอป (Super)
 
-`install.sh` ติดตั้ง/อัปเดต Node.js ล่าสุดผ่าน `dnf install -y nodejs` และติดตั้ง/อัปเดต DRM/KMS broker (`tmos-tms-kms-broker.service`), polkit action `com.tmos.tms.capture-screen` และไบนารี `tms-kms-broker` ไว้ในระบบ (ต้องยืนยันสิทธิ์ผู้ดูแลระบบ) เพื่อให้จับภาพหน้าจอผ่าน DRM/KMS ได้ ถ้าต้องการติดตั้งเฉพาะ broker ให้รัน `sudo ~/TMWorks/tms/install-kms-broker.sh ~/TMWorks/tms` (หรือข้ามด้วย `TMS_SKIP_BROKER_SETUP=1`)
+`install.sh` ติดตั้ง/อัปเดต Node.js ล่าสุดผ่าน `dnf install -y nodejs` และติดตั้ง/อัปเดต DRM/KMS broker (`tmos-tms-kms-broker.service`), polkit action `com.tmos.tms.capture-screen` และไบนารี `tms-kms-broker` ไว้ในระบบ (ต้องยืนยันสิทธิ์ผู้ดูแลระบบ) เพื่อให้จับภาพหน้าจอผ่าน DRM/KMS ได้ ถ้าต้องการติดตั้งเฉพาะ broker ให้รัน `sudo ~/TM-Forge/tms/install-kms-broker.sh ~/TM-Forge/tms` (หรือข้ามด้วย `TMS_SKIP_BROKER_SETUP=1`)
 
-แอปมาพร้อม scrcpy 5.0.1 ใน `tools/scrcpy/` ของ bundle และจะค้นหา scrcpy จาก path ใหม่ `~/TMWorks/tms/tools/scrcpy` หรือใช้ `TMS_SCRCPY_ROOT` ถ้ากำหนดเอง
+แอปมาพร้อม scrcpy 5.0.1 ใน `tools/scrcpy/` ของ bundle และจะค้นหา scrcpy จาก path ใหม่ `~/TM-Forge/tms/tools/scrcpy` หรือใช้ `TMS_SCRCPY_ROOT` ถ้ากำหนดเอง
 
 ตัว launcher จะตรวจสอบ runtime สื่อที่ฝังอยู่และ shared TMA bridge เริ่มเซิร์ฟเวอร์ Node แล้วเปิดหน้าต่าง TMA ด้วย `--app-id TMS --size 1280x720 --open-url`
 
@@ -56,7 +56,7 @@ workflow ของ GitHub Actions build บน GitHub เท่านั้น:
 
 ## asset ของ release
 
-`tms-linux-<version>.tar.gz` มี bundle `tms-<version>/` ที่รันได้ ประกอบด้วย TMA runtime, `runtime/` สื่อ, `src/`, `web/`, `TTS/`, `tools/` (รวม `tools/scrcpy/` และ `tools/tms-kms-broker`), `packaging/` (systemd unit + polkit policy), launcher, ไฟล์ desktop, `install.sh` และ `install-kms-broker.sh` สำหรับติดตั้งไปที่ `~/TMWorks/tms` ไม่ต้องใช้ `/usr/bin/ffmpeg` หรือ Mesa ของระบบ
+`tms-linux-<version>.tar.gz` มี bundle `tms-<version>/` ที่รันได้ ประกอบด้วย TMA runtime, `runtime/` สื่อ, `src/`, `web/`, `TTS/`, `tools/` (รวม `tools/scrcpy/` และ `tools/tms-kms-broker`), `packaging/` (systemd unit + polkit policy), launcher, ไฟล์ desktop, `install.sh` และ `install-kms-broker.sh` สำหรับติดตั้งไปที่ `~/TM-Forge/tms` ไม่ต้องใช้ `/usr/bin/ffmpeg` หรือ Mesa ของระบบ
 
 ## การตั้งค่า
 

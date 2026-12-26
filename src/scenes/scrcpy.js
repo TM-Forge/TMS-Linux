@@ -21,7 +21,7 @@ const SCRCPY_REQUIRED_FILES = ['adb', 'scrcpy', 'scrcpy-server'];
 function hasScrcpyTools(root) {
   return SCRCPY_REQUIRED_FILES.every((name) => fs.existsSync(path.join(root, name)));
 }
-// Resolve scrcpy from the app bundle at tools/scrcpy (new ~/TMWorks/tms
+// Resolve scrcpy from the app bundle at tools/scrcpy (new ~/TM-Forge/tms
 // layout) or from an explicit TMS_SCRCPY_ROOT override.
 export function resolveScrcpyRoot(env = process.env, projectRoot = PROJECT_ROOT) {
   const explicit = typeof env.TMS_SCRCPY_ROOT === 'string' ? env.TMS_SCRCPY_ROOT.trim() : '';
