@@ -101,6 +101,11 @@ ensure_compat_library libdisplay-info.so.1 \
 cp -a "$WORK/ffmpeg/libva/lib64/." "$WORK/libva/lib64/"
 cp -a "$WORK/ffmpeg/libva/share/tmos/." "$WORK/libva/share/tmos/"
 cp -a "$WORK/mesa/libdrm/lib64/." "$WORK/libva/lib64/"
+# pkg-config emits -lva/-lva-drm; make the unversioned development symlinks
+# point at the bundled 2.24 libraries so linking on older hosts does not fall
+# back to a system libva that lacks vaMapBuffer2.
+ln -sfn libva.so.2 "$WORK/libva/lib64/libva.so"
+ln -sfn libva-drm.so.2 "$WORK/libva/lib64/libva-drm.so"
 
 export TMOS_FFMPEG_SDK_ROOT="$WORK/ffmpeg/sdk"
 export TMOS_FFMPEG_BIN_DIR="$WORK/ffmpeg/bin"
