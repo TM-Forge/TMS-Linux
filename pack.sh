@@ -29,7 +29,7 @@ done
 command -v node >/dev/null || die "node is required to read the version"
 command -v cc >/dev/null || die "cc is required to build the DRM/KMS tools"
 command -v pkg-config >/dev/null || die "pkg-config is required to build the DRM/KMS tools"
-pkg-config --exists egl glesv2 libdrm vulkan || die "EGL, GLES2, libdrm and Vulkan development files are required to build the KMS GPU compositor"
+pkg-config --exists egl glesv2 libdrm vulkan gbm || die "EGL, GLES2, libdrm, Vulkan and GBM development files are required to build the KMS GPU compositor"
 pkg-config --exists gio-2.0 || die "GLib/GIO development files are required to build the KMS broker"
 
 CLIENT_TMP="$(mktemp "${TMPDIR:-/tmp}/tms-kms-client.XXXXXX")"
@@ -51,9 +51,9 @@ cp -a "$RUNTIME_TMP/ffmpeg/VERSION" "$SDK_TMP/VERSION"
 export TMOS_FFMPEG_SDK_ROOT="$SDK_TMP"
 cc -std=c17 -O2 -Wall -Wextra -Werror "$ROOT/src/kms/client.c" "$ROOT/src/kms/tms-kms-client.c" -o "$CLIENT_TMP"
 cc -std=c17 -O2 -Wall -Wextra -Werror \
-  $(pkg-config --cflags egl glesv2 libdrm vulkan) "$ROOT/src/kms/client.c" \
+  $(pkg-config --cflags egl glesv2 libdrm vulkan gbm) "$ROOT/src/kms/client.c" \
   "$ROOT/src/media/kms-gpu-compositor.c" "$ROOT/src/media/kms-vulkan-copy.c" "$ROOT/src/media/tms-kms-gpu-probe.c" \
-  -o "$GPU_PROBE_TMP" $(pkg-config --libs egl glesv2 libdrm vulkan)
+  -o "$GPU_PROBE_TMP" $(pkg-config --libs egl glesv2 libdrm vulkan gbm)
 "$ROOT/scripts/build-kms-media.sh" "$MEDIA_TMP"
 cc -std=c17 -O2 -Wall -Wextra -Werror \
   $(pkg-config --cflags gio-2.0 libdrm) "$ROOT/src/kms/tms-kms-broker.c" \
@@ -62,8 +62,8 @@ FFMPEG_RUNTIME_LIBS="$RUNTIME_TMP/ffmpeg/lib"
 LD_LIBRARY_PATH="$FFMPEG_RUNTIME_LIBS${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
   "$MEDIA_TMP" --version >"$MEDIA_ABI_TMP"
 cc -std=c17 -O2 -Wall -Wextra -Werror -fPIC -shared -Wl,-z,defs \
-  $(pkg-config --cflags egl glesv2 libdrm vulkan) "$ROOT/src/media/kms-gpu-compositor.c" "$ROOT/src/media/kms-vulkan-copy.c" \
-  -o "$GPU_TMP" $(pkg-config --libs egl glesv2 libdrm vulkan)
+  $(pkg-config --cflags egl glesv2 libdrm vulkan gbm) "$ROOT/src/media/kms-gpu-compositor.c" "$ROOT/src/media/kms-vulkan-copy.c" \
+  -o "$GPU_TMP" $(pkg-config --libs egl glesv2 libdrm vulkan gbm)
 sed -n 's/^#define TMS_KMS_GPU_COMPOSITOR_ABI_VERSION \([0-9][0-9]*\)u$/\1/p' \
   "$ROOT/src/media/kms-gpu-compositor.h" >"$GPU_ABI_TMP"
 [[ "$(wc -l <"$GPU_ABI_TMP")" -eq 1 ]] || die "could not determine the KMS GPU compositor ABI version"

@@ -8,6 +8,7 @@
 #include <GLES2/gl2ext.h>
 #include <errno.h>
 #include <dirent.h>
+#include <fcntl.h>
 #include <limits.h>
 #include <stdbool.h>
 #include <stdio.h>
@@ -15,6 +16,7 @@
 #include <string.h>
 #include <unistd.h>
 
+#include <gbm.h>
 #include <libdrm/drm_fourcc.h>
 #include <xf86drmMode.h>
 
@@ -36,6 +38,14 @@ struct overlay_texture_cache {
   uint64_t timestamp_ns;
   struct tms_kms_plane plane;
   bool active;
+};
+
+struct linear_output {
+  struct gbm_bo *bo;
+  EGLImageKHR image;
+  GLuint texture;
+  int fd;
+  uint32_t pitch, offset;
 };
 
 struct tms_kms_gpu_compositor {
@@ -61,6 +71,13 @@ struct tms_kms_gpu_compositor {
   bool has_export;
   struct tms_kms_vulkan_copy *vulkan_copy;
   uint64_t vulkan_copies;
+  struct gbm_device *gbm_device;
+  int gbm_fd;
+  struct gbm_bo *linear_bo;
+  EGLImageKHR linear_image;
+  GLuint linear_texture;
+  int linear_import_fd;
+  uint32_t linear_pitch, linear_offset;
 };
 
 uint32_t tms_kms_gpu_compositor_abi_version(void) { return TMS_KMS_GPU_COMPOSITOR_ABI_VERSION; }
@@ -429,6 +446,105 @@ static int allocate_output_texture(struct tms_kms_gpu_compositor *c,
   return 0;
 }
 
+static void destroy_linear_output(struct tms_kms_gpu_compositor *c,
+    struct linear_output *o, bool detach) {
+  if (detach && o->texture && c->framebuffer) {
+    glBindFramebuffer(GL_FRAMEBUFFER, c->framebuffer);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
+                           GL_TEXTURE_2D, 0, 0);
+  }
+  if (o->texture) glDeleteTextures(1, &o->texture);
+  if (o->image != EGL_NO_IMAGE_KHR && c->destroy_image)
+    c->destroy_image(c->display, o->image);
+  if (o->bo) gbm_bo_destroy(o->bo);
+  if (o->fd >= 0) close(o->fd);
+  memset(o, 0, sizeof(*o));
+  o->fd = -1;
+  o->image = EGL_NO_IMAGE_KHR;
+}
+
+/* TMA imports preview frames through GBM with GBM_BO_USE_SCANOUT. An EGL
+ * export without an explicit DRM modifier is rejected by amdgpu in that path,
+ * so render every frame into a real linear DMA-BUF with DRM_FORMAT_MOD_LINEAR.
+ * FFmpeg and TMA then see the same explicit modifier and layout. */
+static int create_linear_output(struct tms_kms_gpu_compositor *c,
+    struct linear_output *o, char *error, size_t error_size) {
+  memset(o, 0, sizeof(*o));
+  o->fd = -1;
+  o->image = EGL_NO_IMAGE_KHR;
+  if (!c->gbm_device) {
+    set_error(error, error_size, "The GPU render node has no GBM device for linear output");
+    return -1;
+  }
+  o->bo = gbm_bo_create(c->gbm_device, c->width, c->height, DRM_FORMAT_ABGR8888,
+                        GBM_BO_USE_LINEAR | GBM_BO_USE_RENDERING);
+  if (!o->bo) {
+    set_error(error, error_size, "Cannot allocate a linear GPU output DMA-BUF");
+    return -1;
+  }
+  if (gbm_bo_get_plane_count(o->bo) != 1) {
+    set_error(error, error_size, "Linear GPU output must be a single-plane DMA-BUF");
+    destroy_linear_output(c, o, false);
+    return -1;
+  }
+  o->pitch = gbm_bo_get_stride(o->bo);
+  o->offset = gbm_bo_get_offset(o->bo, 0);
+  if ((uint64_t)o->pitch < (uint64_t)c->width * 4u) {
+    set_error(error, error_size, "Linear GPU output stride is smaller than the RGB image");
+    destroy_linear_output(c, o, false);
+    return -1;
+  }
+  o->fd = gbm_bo_get_fd(o->bo);
+  if (o->fd < 0) {
+    set_error(error, error_size, "Cannot export the linear GPU output DMA-BUF");
+    destroy_linear_output(c, o, false);
+    return -1;
+  }
+  const int fd_flags = fcntl(o->fd, F_GETFD);
+  if (fd_flags >= 0) fcntl(o->fd, F_SETFD, fd_flags | FD_CLOEXEC);
+  const EGLint attrs[] = {
+      EGL_WIDTH, (EGLint)c->width,
+      EGL_HEIGHT, (EGLint)c->height,
+      EGL_LINUX_DRM_FOURCC_EXT, (EGLint)DRM_FORMAT_ABGR8888,
+      EGL_DMA_BUF_PLANE0_FD_EXT, o->fd,
+      EGL_DMA_BUF_PLANE0_OFFSET_EXT, (EGLint)o->offset,
+      EGL_DMA_BUF_PLANE0_PITCH_EXT, (EGLint)o->pitch,
+      EGL_DMA_BUF_PLANE0_MODIFIER_LO_EXT, 0,
+      EGL_DMA_BUF_PLANE0_MODIFIER_HI_EXT, 0,
+      EGL_NONE,
+  };
+  o->image = c->create_image(c->display, EGL_NO_CONTEXT, EGL_LINUX_DMA_BUF_EXT,
+                             (EGLClientBuffer)0, attrs);
+  if (o->image == EGL_NO_IMAGE_KHR) {
+    set_error(error, error_size, "Cannot import the linear GPU output DMA-BUF into EGL");
+    destroy_linear_output(c, o, false);
+    return -1;
+  }
+  (void)glGetError();
+  glGenTextures(1, &o->texture);
+  if (!o->texture) {
+    set_error(error, error_size, "Cannot allocate the linear GPU output texture");
+    destroy_linear_output(c, o, false);
+    return -1;
+  }
+  glBindTexture(GL_TEXTURE_2D, o->texture);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+  c->image_target_texture(GL_TEXTURE_2D, (GLeglImageOES)o->image);
+  glBindFramebuffer(GL_FRAMEBUFFER, c->framebuffer);
+  glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
+                         GL_TEXTURE_2D, o->texture, 0);
+  if (glGetError() != GL_NO_ERROR ||
+      glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
+    set_error(error, error_size, "Cannot create the linear GPU output framebuffer");
+    destroy_linear_output(c, o, true);
+    return -1;
+  }
+  return 0;
+}
+
 static void sort_planes(struct draw_plane *items, uint32_t count) {
   for (uint32_t i = 1; i < count; i++) {
     struct draw_plane item = items[i]; uint32_t j = i;
@@ -469,9 +585,20 @@ struct tms_kms_gpu_compositor *tms_kms_gpu_compositor_create_for_display(
   if (!c) { set_error(error, error_size, "Out of memory creating GPU compositor"); return NULL; }
   c->width = width; c->height = height; c->display = EGL_NO_DISPLAY;
   c->context = EGL_NO_CONTEXT; c->surface = EGL_NO_SURFACE;
+  c->gbm_fd = -1; c->linear_import_fd = -1; c->linear_image = EGL_NO_IMAGE_KHR;
   const int card_minor = display_id ? (int)(uint32_t)(display_id >> 32) : -1;
   c->display = open_vendor_egl_display(c->render_node, sizeof(c->render_node), card_minor, error, error_size);
   if (c->display == EGL_NO_DISPLAY) goto fail;
+  c->gbm_fd = open(c->render_node, O_RDWR | O_CLOEXEC);
+  if (c->gbm_fd < 0) {
+    set_error(error, error_size, "Cannot open the selected GPU render node for linear DMA-BUF output");
+    goto fail;
+  }
+  c->gbm_device = gbm_create_device(c->gbm_fd);
+  if (!c->gbm_device) {
+    set_error(error, error_size, "Cannot create the GBM device for linear DMA-BUF output");
+    goto fail;
+  }
   if (c->display == EGL_NO_DISPLAY || !eglInitialize(c->display, NULL, NULL)) {
     set_error(error, error_size, "Cannot initialize the selected GPU EGL context"); goto fail;
   }
@@ -611,7 +738,17 @@ int tms_kms_gpu_compositor_render_layers_timestamped(
   }
   memset(output, 0, sizeof(*output)); output->fd = -1;
   if (!eglMakeCurrent(c->display, c->surface, c->surface, c->context)) { set_error(error, error_size, "Cannot activate GLES context"); return -1; }
-  if (allocate_output_texture(c, error, error_size) != 0) return -1;
+  const bool linear = c->gbm_device != NULL;
+  struct linear_output next = {.image = EGL_NO_IMAGE_KHR, .fd = -1};
+  if (linear) {
+    if (create_linear_output(c, &next, error, error_size) != 0) return -1;
+  } else {
+    if (allocate_output_texture(c, error, error_size) != 0) return -1;
+  }
+#define RENDER_FAIL() do { \
+    if (linear) destroy_linear_output(c, &next, true); \
+    return -1; \
+  } while (0)
   struct draw_plane order[TMS_KMS_MAX_PLANES];
   for (uint32_t i = 0; i < plane_count; i++) order[i] = (struct draw_plane){ i, planes[i].zpos };
   sort_planes(order, plane_count);
@@ -646,7 +783,7 @@ int tms_kms_gpu_compositor_render_layers_timestamped(
       if (image == EGL_NO_IMAGE_KHR) {
         if (!external && supported_rgb(p->format, &opaque))
           texture = copy_plane_to_texture(c, p, fds + first_fd, error, error_size);
-        if (!texture) return -1;
+        if (!texture) RENDER_FAIL();
       } else {
         glGenTextures(1, &texture); glBindTexture(target, texture);
         glTexParameteri(target, GL_TEXTURE_MIN_FILTER, GL_LINEAR); glTexParameteri(target, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
@@ -658,13 +795,13 @@ int tms_kms_gpu_compositor_render_layers_timestamped(
           if (!external && supported_rgb(p->format, &opaque))
             texture = copy_plane_to_texture(c, p, fds + first_fd, error, error_size);
           else set_error(error, error_size, "GLES could not bind a KMS DMA-BUF texture");
-          if (!texture) return -1;
+          if (!texture) RENDER_FAIL();
         }
       }
       if (cache) {
         if (external) {
           glDeleteTextures(1, &texture); if (image != EGL_NO_IMAGE_KHR) c->destroy_image(c->display, image);
-          set_error(error, error_size, "Browser overlay must use a single-plane RGB DMA-BUF"); return -1;
+          set_error(error, error_size, "Browser overlay must use a single-plane RGB DMA-BUF"); RENDER_FAIL();
         }
         if (!c->overlay_framebuffer) glGenFramebuffers(1, &c->overlay_framebuffer);
         if (!cache->texture) glGenTextures(1, &cache->texture);
@@ -684,7 +821,7 @@ int tms_kms_gpu_compositor_render_layers_timestamped(
                                GL_TEXTURE_2D, cache->texture, 0);
         if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
           glDeleteTextures(1, &texture); if (image != EGL_NO_IMAGE_KHR) c->destroy_image(c->display, image);
-          set_error(error, error_size, "Browser overlay snapshot target is incomplete"); return -1;
+          set_error(error, error_size, "Browser overlay snapshot target is incomplete"); RENDER_FAIL();
         }
         glViewport(0, 0, p->width, p->height);
         glDisable(GL_BLEND);
@@ -742,7 +879,7 @@ int tms_kms_gpu_compositor_render_layers_timestamped(
       float us = 0, vs = 0;
       if (!map_plane_uv(p->rotation, corners[corner][0], corners[corner][1], &us, &vs)) {
         glDeleteTextures(1, &texture); if (image != EGL_NO_IMAGE_KHR) c->destroy_image(c->display, image);
-        set_error(error, error_size, "KMS plane uses an unsupported rotation/reflection property"); return -1;
+        set_error(error, error_size, "KMS plane uses an unsupported rotation/reflection property"); RENDER_FAIL();
       }
       vertices[corner * 4] = corner % 2 ? right : left;
       vertices[corner * 4 + 1] = corner < 2 ? bottom : top;
@@ -755,7 +892,7 @@ int tms_kms_gpu_compositor_render_layers_timestamped(
     const GLint sampler_at = external ? c->yuv_sampler_at : c->sampler_at;
     const GLint opacity_at = external ? c->yuv_opacity_at : c->opacity_at;
     const GLint opaque_at = external ? c->yuv_opaque_at : c->opaque_at;
-    if (!program) { glDeleteTextures(1, &texture); if (image != EGL_NO_IMAGE_KHR) c->destroy_image(c->display, image); set_error(error, error_size, "GLES external-image shader is unavailable for this YUV plane"); return -1; }
+    if (!program) { glDeleteTextures(1, &texture); if (image != EGL_NO_IMAGE_KHR) c->destroy_image(c->display, image); set_error(error, error_size, "GLES external-image shader is unavailable for this YUV plane"); RENDER_FAIL(); }
     glUseProgram(program);
     glEnableVertexAttribArray((GLuint)position_at); glEnableVertexAttribArray((GLuint)texcoord_at);
     glVertexAttribPointer((GLuint)position_at, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(GLfloat), vertices);
@@ -812,10 +949,43 @@ int tms_kms_gpu_compositor_render_layers_timestamped(
   /* One GPU completion fence per composed frame is enough. Waiting after
      every plane serializes independent draws and limits capture throughput. */
   glFinish();
+  if (linear) {
+    const int output_fd = fcntl(next.fd, F_DUPFD_CLOEXEC, 3);
+    if (output_fd < 0) {
+      set_error(error, error_size, "Cannot duplicate the linear GPU output DMA-BUF");
+      RENDER_FAIL();
+    }
+    output->fd = output_fd;
+    output->width = c->width;
+    output->height = c->height;
+    output->fourcc = DRM_FORMAT_ABGR8888;
+    output->pitch = next.pitch;
+    output->offset = next.offset;
+    output->modifier = DRM_FORMAT_MOD_LINEAR;
+    output->monotonic_ns = monotonic_ns;
+    /* The previous frame's DMA-BUF stays alive through the caller's fd while
+     * its GL target is no longer needed. Keep the new target attached so
+     * callers that inspect the bound framebuffer (GPU fixtures) still see the
+     * latest composed frame. */
+    if (c->linear_bo) {
+      struct linear_output old = {
+          .bo = c->linear_bo, .image = c->linear_image,
+          .texture = c->linear_texture, .fd = c->linear_import_fd,
+          .pitch = c->linear_pitch, .offset = c->linear_offset};
+      destroy_linear_output(c, &old, false);
+    }
+    c->linear_bo = next.bo;
+    c->linear_image = next.image;
+    c->linear_texture = next.texture;
+    c->linear_import_fd = next.fd;
+    c->linear_pitch = next.pitch;
+    c->linear_offset = next.offset;
+    return 0;
+  }
   EGLint image_attrs[] = { EGL_IMAGE_PRESERVED_KHR, EGL_TRUE, EGL_NONE };
   EGLImageKHR composed = c->create_image(c->display, c->context, EGL_GL_TEXTURE_2D_KHR,
       (EGLClientBuffer)(uintptr_t)c->output_texture, image_attrs);
-  if (composed == EGL_NO_IMAGE_KHR) { set_error(error, error_size, "Cannot expose the GPU-composited texture as a DMA-BUF"); return -1; }
+  if (composed == EGL_NO_IMAGE_KHR) { set_error(error, error_size, "Cannot expose the GPU-composited texture as a DMA-BUF"); RENDER_FAIL(); }
   int fourcc = 0, exported_plane_count = 0; EGLuint64KHR modifier = 0;
   int export_fds[4] = {-1,-1,-1,-1}; EGLint pitches[4] = {0}, offsets[4] = {0};
   int ok = c->export_query(c->display, composed, &fourcc, &exported_plane_count, &modifier) && exported_plane_count == 1 &&
@@ -823,7 +993,7 @@ int tms_kms_gpu_compositor_render_layers_timestamped(
   c->destroy_image(c->display, composed);
   if (!ok || export_fds[0] < 0 || pitches[0] <= 0) {
     for (size_t i = 0; i < 4; i++) if (export_fds[i] >= 0) close(export_fds[i]);
-    set_error(error, error_size, "EGL could not export the composed GPU texture as a single-plane DMA-BUF"); return -1;
+    set_error(error, error_size, "EGL could not export the composed GPU texture as a single-plane DMA-BUF"); RENDER_FAIL();
   }
   output->fd = export_fds[0]; output->width = c->width; output->height = c->height;
   output->fourcc = (uint32_t)fourcc; output->pitch = (uint32_t)pitches[0];
@@ -831,6 +1001,7 @@ int tms_kms_gpu_compositor_render_layers_timestamped(
   output->monotonic_ns = monotonic_ns;
   return 0;
 }
+#undef RENDER_FAIL
 
 void tms_gpu_frame_close(struct tms_gpu_frame *frame) {
   if (!frame) return;
@@ -843,6 +1014,16 @@ void tms_kms_gpu_compositor_destroy(struct tms_kms_gpu_compositor *c) {
   tms_kms_vulkan_copy_destroy(c->vulkan_copy);
   if (c->display != EGL_NO_DISPLAY && c->context != EGL_NO_CONTEXT && c->surface != EGL_NO_SURFACE)
     eglMakeCurrent(c->display, c->surface, c->surface, c->context);
+  if (c->linear_bo || c->linear_texture || c->linear_image != EGL_NO_IMAGE_KHR ||
+      c->linear_import_fd >= 0) {
+    struct linear_output current = {
+        .bo = c->linear_bo, .image = c->linear_image,
+        .texture = c->linear_texture, .fd = c->linear_import_fd,
+        .pitch = c->linear_pitch, .offset = c->linear_offset};
+    destroy_linear_output(c, &current, true);
+    c->linear_bo = NULL; c->linear_image = EGL_NO_IMAGE_KHR;
+    c->linear_texture = 0; c->linear_import_fd = -1;
+  }
   for (size_t i = 0; i < TMS_OVERLAY_LAYER_COUNT; i++) {
     if (c->overlays[i].texture) glDeleteTextures(1, &c->overlays[i].texture);
   }
@@ -858,5 +1039,7 @@ void tms_kms_gpu_compositor_destroy(struct tms_kms_gpu_compositor *c) {
     if (c->context != EGL_NO_CONTEXT) eglDestroyContext(c->display, c->context);
     eglTerminate(c->display);
   }
+  if (c->gbm_device) gbm_device_destroy(c->gbm_device);
+  if (c->gbm_fd >= 0) close(c->gbm_fd);
   free(c);
 }

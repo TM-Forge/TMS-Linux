@@ -297,6 +297,7 @@ function updateNativePreviewBounds() {
   // Hide instead of scaling a partially clipped surface over nearby controls.
   if (rect && (rect.left < 0 || rect.top < 0 || rect.right > innerWidth || rect.bottom > innerHeight)) rect = null;
   const aperture = Boolean(rect && rect.width > 0 && rect.height > 0);
+  document.documentElement.classList.toggle('native-preview-active', aperture);
   document.body.classList.toggle('native-preview-active', aperture);
   if (aperture) {
     const left = Math.round(rect.left), top = Math.round(rect.top);

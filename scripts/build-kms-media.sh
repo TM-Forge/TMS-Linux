@@ -84,8 +84,8 @@ for candidate in \
 done
 PKG_CONFIG_PATH="$FFMPEG_LIBS/pkgconfig${LIBVA_PC:+:$LIBVA_PC}${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
 export PKG_CONFIG_PATH
-pkg-config --exists egl glesv2 libdrm vulkan libva libavcodec libavfilter libavformat libavutil libswscale ||
-  die 'EGL, GLES2, libdrm, Vulkan, VA-API and selected TMOS FFmpeg SDK development files are required'
+pkg-config --exists egl glesv2 libdrm vulkan gbm libva libavcodec libavfilter libavformat libavutil libswscale ||
+  die 'EGL, GLES2, libdrm, Vulkan, GBM, VA-API and selected TMOS FFmpeg SDK development files are required'
 codec_major=$(pkg-config --modversion libavcodec | cut -d. -f1)
 filter_major=$(pkg-config --modversion libavfilter | cut -d. -f1)
 format_major=$(pkg-config --modversion libavformat | cut -d. -f1)
@@ -96,7 +96,7 @@ tmp="$(mktemp "${TMPDIR:-/tmp}/tms-kms-media.XXXXXX")"
 trap 'rm -f "$tmp"' EXIT
 cc -std=c17 -O2 -Wall -Wextra -Werror \
   -I"$FFMPEG_INCLUDES" \
-  $(pkg-config --cflags egl glesv2 libdrm vulkan libva) \
+  $(pkg-config --cflags egl glesv2 libdrm vulkan gbm libva) \
   "$ROOT/src/kms/client.c" \
   "$ROOT/src/media/kms-gpu-compositor.c" "$ROOT/src/media/kms-vulkan-copy.c" \
   "$ROOT/src/media/overlay-frame-socket.c" \
@@ -110,7 +110,7 @@ cc -std=c17 -O2 -Wall -Wextra -Werror \
   -L"$FFMPEG_LIBS" ${LIBVA_LIBS:+-L"$LIBVA_LIBS"} -Wl,-rpath-link,"$FFMPEG_LIBS" -Wl,-z,defs \
   '-Wl,--disable-new-dtags,-rpath,$ORIGIN/../runtime/ffmpeg/lib:$ORIGIN/../runtime/mesa/lib64' \
   $(pkg-config --libs libavfilter libavformat libavcodec libavutil libswscale libswresample) \
-  $(pkg-config --libs egl glesv2 libdrm vulkan libva) \
+  $(pkg-config --libs egl glesv2 libdrm vulkan gbm libva) \
   -o "$tmp"
 GPU_ABI="$(sed -n 's/^#define TMS_KMS_GPU_COMPOSITOR_ABI_VERSION \([0-9][0-9]*\)u$/\1/p' "$ROOT/src/media/kms-gpu-compositor.h")"
 [[ "$GPU_ABI" =~ ^[0-9]+$ ]] || die 'could not determine compositor ABI'

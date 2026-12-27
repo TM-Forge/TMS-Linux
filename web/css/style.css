@@ -146,6 +146,7 @@ input[type=range]::-moz-range-thumb{width:10px;height:12px;background:var(--acce
 .preview-frame.android-source canvas#preview{display:none!important}.preview-frame.android-source{background:#000}
 /* The native GPU surface is below the page. Only this aperture is transparent;
    all editor grips, selection outlines and menus stay in HTML above it. */
+html.native-preview-active{background:transparent}
 body.native-preview-active{background:transparent;isolation:isolate}
 body.native-preview-active::before{content:"";position:fixed;inset:0;background:var(--bg);z-index:-1;pointer-events:none;clip-path:polygon(evenodd,0 0,100% 0,100% 100%,0 100%,0 0,var(--preview-left) var(--preview-top),var(--preview-left) var(--preview-bottom),var(--preview-right) var(--preview-bottom),var(--preview-right) var(--preview-top),var(--preview-left) var(--preview-top))}
 body.native-preview-active .preview-panel,body.native-preview-active .preview-frame{background:transparent}
