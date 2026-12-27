@@ -137,6 +137,14 @@ rm -rf "$OUT/packaging"
 cp -a "$ROOT/packaging" "$OUT/packaging"
 cp "$ROOT/scripts/install-kms-broker.sh" "$OUT/install-kms-broker.sh"
 
+# Rebuild the bundle setup installer so a changed APP_VERSION/TMR_VERSION in
+# build-settings.conf is reflected in the installed setup header/config.
+SETUP_TEMPLATE="$("$ROOT/scripts/fetch_tmr_setup.sh")"
+node "$ROOT/scripts/build-bundle-setup.cjs" --template "$SETUP_TEMPLATE" --out "$OUT/setup" \
+  --name TMS --title TMS --version "$VER" --app-id tms --launcher run-tms.sh \
+  --desktop-file TMS.desktop --icon-file favicon.svg --icon-rgba "$ROOT/packaging/setup-icon.rgba"
+chmod +x "$OUT/setup"
+
 chmod +x "$OUT/run-tms.sh" "$OUT/check-ffmpeg-runtime.sh" "$OUT/check-native-bridge.sh" "$OUT/install.sh" "$OUT/install-kms-broker.sh"
 mkdir -p "$OUT/tools"
 cp "$CLIENT_TMP" "$OUT/tools/tms-kms-client"
