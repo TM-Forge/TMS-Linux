@@ -50,6 +50,9 @@
           <div class="panel-head"><h2>Scene</h2></div>
           <div class="panel-body">
             <label class="field-label" for="sceneSelect">Source</label><select id="sceneSelect"><option value="screen">Screen</option><option value="android">Android · scrcpy</option></select>
+            <div class="cursor-control">
+              <label class="switch-row" for="showCursor"><span><strong>Show mouse cursor</strong><small>Include the pointer in preview, recording and stream.</small></span><input type="checkbox" id="showCursor" checked /><span class="switch" aria-hidden="true"></span></label>
+            </div>
             <div id="screenControls">
               <label class="field-label" for="displaySelect">DRM/KMS display</label>
               <div class="input-row"><select id="displaySelect" aria-label="DRM/KMS display"><option value="">Loading displays…</option></select><button type="button" class="btn btn-small" id="displayRefresh">Refresh</button></div>

@@ -132,6 +132,9 @@ export function createPhoneManager({dataDir,mediaEnginePath=fileURLToPath(new UR
       if(!device)throw new Error('Connect an Android device with USB debugging enabled, then refresh devices');
       if(device.state!=='device')throw new Error('Authorize USB debugging on the Android device first');
       settings.serial=device.serial;activeSerial=device.serial;persist();
+      // A sleeping Android display produces no encoder frames. Wake it before
+      // connecting so scrcpy can immediately deliver the live screen.
+      await command(['-s',device.serial,'shell','input','keyevent','KEYCODE_WAKEUP']).catch(()=>{});
       const scid=crypto.randomBytes(4).readUInt32BE()&0x7fffffff;
       const id=scid.toString(16).padStart(8,'0');remote=`/data/local/tmp/tms-scrcpy-${id}.jar`;
       const ownRemote=remote;
@@ -191,16 +194,39 @@ export function createPhoneManager({dataDir,mediaEnginePath=fileURLToPath(new UR
         if(own!==generation)return;
         if(state!=='off')fail(decodeError.trim()||`Native Android media engine exited (${code??signal??'unknown'})`,own);
       });
-      const socket=connectFn({host:'127.0.0.1',port:assigned});videoSocket=socket;
-      socket.on('data',chunk=>{
-        if(own!==generation)return;
-        if(!native.stdin||native.stdin.destroyed){fail('Native Android media input closed',own);return;}
-        if(!native.stdin.write(chunk))socket.pause();
-      });
-      socket.once('connect',()=>{if(own===generation)state='connecting';});
-      socket.once('error',cause=>fail(`scrcpy video connection failed: ${cause.message}`,own));
-      socket.once('close',()=>{if(own===generation&&state!=='off')fail('Android video connection closed',own);});
-      native.stdin?.on('drain',()=>{if(own===generation)socket.resume();});
+      let receivedVideo=false, connecting=false;
+      const connectVideo=()=>{
+        if(own!==generation||state==='off'||state==='error'||connecting)return;
+        connecting=true;
+        const socket=connectFn({host:'127.0.0.1',port:assigned});videoSocket=socket;
+        socket.on('data',chunk=>{
+          if(own!==generation)return;
+          receivedVideo=true;
+          if(!native.stdin||native.stdin.destroyed){fail('Native Android media input closed',own);return;}
+          if(!native.stdin.write(chunk))socket.pause();
+        });
+        socket.once('connect',()=>{if(own===generation)state='connecting';});
+        const retryConnection=()=>{
+          if(own!==generation)return;
+          if(videoSocket===socket)videoSocket=null;
+          connecting=false;
+          if(receivedVideo){if(state!=='off'&&state!=='error')fail('Android video connection closed',own);return;}
+          if(state==='off'||state==='error')return;
+          // adb forward accepts the TCP socket before scrcpy-server is
+          // listening on the device and closes it immediately. Retry until
+          // the real server connection carries video bytes.
+          if(!retry)retry=setTimeout(()=>{retry=null;connectVideo();},100);
+        };
+        socket.once('error',cause=>{
+          if(own!==generation)return;
+          if(receivedVideo)fail(`scrcpy video connection failed: ${cause.message}`,own);
+          else retryConnection();
+        });
+        socket.once('close',retryConnection);
+      };
+      connectVideo();
+      native.stdin?.on('error',()=>{if(own===generation)fail('Native Android media input closed',own);});
+      native.stdin?.on('drain',()=>{if(own===generation)videoSocket?.resume();});
     }catch(cause){if(own===generation)fail(cause.message,own);}
     return status();
   }

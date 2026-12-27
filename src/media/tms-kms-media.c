@@ -133,6 +133,15 @@ static bool read_capture_mask(uint32_t frame_width, uint32_t frame_height,
   return true;
 }
 
+static bool cursor_capture_hidden(void) {
+  const char *runtime = getenv("XDG_RUNTIME_DIR");
+  if (!runtime || runtime[0] != '/') return false;
+  char path[512];
+  const int written = snprintf(path, sizeof(path), "%s/tms-hide-cursor", runtime);
+  if (written <= 0 || (size_t)written >= sizeof(path)) return false;
+  return access(path, F_OK) == 0;
+}
+
 static int render_capture_layers(
     struct media_pipeline *p, struct tms_kms_gpu_compositor *compositor,
     const struct tms_kms_capture *capture,
@@ -170,6 +179,32 @@ static int render_capture_layers(
   }
   memcpy(planes, capture->planes, plane_count * sizeof(planes[0]));
   memcpy(fds, capture->fds, fd_count * sizeof(fds[0]));
+  if (cursor_capture_hidden()) {
+    struct tms_kms_plane filtered_planes[TMS_KMS_MAX_PLANES];
+    int filtered_fds[TMS_KMS_MAX_FDS];
+    uint32_t kept_planes = 0, kept_fds = 0;
+    size_t source_fd = 0;
+    for (uint32_t i = 0; i < plane_count; i++) {
+      const uint32_t count = planes[i].fd_count;
+      if (planes[i].plane_type != 2u /* DRM_PLANE_TYPE_CURSOR */) {
+        filtered_planes[kept_planes++] = planes[i];
+        for (uint32_t j = 0; j < count; j++) {
+          if (kept_fds >= TMS_KMS_MAX_FDS) {
+            set_error(error, error_size, "KMS cursor filter exceeded DMA-BUF capacity");
+            return -1;
+          }
+          filtered_fds[kept_fds++] = fds[source_fd + j];
+        }
+      }
+      source_fd += count;
+    }
+    if (kept_planes != plane_count) {
+      if (kept_planes) memcpy(planes, filtered_planes, kept_planes * sizeof(planes[0]));
+      if (kept_fds) memcpy(fds, filtered_fds, kept_fds * sizeof(fds[0]));
+      plane_count = kept_planes;
+      fd_count = kept_fds;
+    }
+  }
   int64_t top_zpos = 0;
   for (uint32_t i = 0; i < plane_count; i++)
     if (planes[i].zpos >= top_zpos) top_zpos = planes[i].zpos + 1;
@@ -583,6 +618,9 @@ struct android_media_context {
   uint32_t x, y, width, height;
   bool preview_only;
   AVFrame *latest_android;
+  uint8_t *config_data;
+  size_t config_size;
+  bool config_dirty;
   uint64_t first_output_ns;
   uint64_t composed_android_generation;
   char error[512];
@@ -683,7 +721,26 @@ static int on_scrcpy_event(void *opaque,
               "Android source must use H.264 in the pinned scrcpy protocol");
     return -1;
   }
-  if (event->pts_valid && !event->config) {
+  if (event->config) {
+    if (!event->data || !event->size || event->size > TMS_SCRCPY_MAX_PACKET_SIZE) {
+      set_error(context->error, sizeof(context->error),
+                "Invalid scrcpy H.264 configuration packet");
+      return -1;
+    }
+    uint8_t *copy = malloc(event->size);
+    if (!copy) {
+      set_error(context->error, sizeof(context->error),
+                "Out of memory retaining scrcpy H.264 configuration");
+      return -1;
+    }
+    memcpy(copy, event->data, event->size);
+    free(context->config_data);
+    context->config_data = copy;
+    context->config_size = event->size;
+    context->config_dirty = true;
+    return 0;
+  }
+  if (event->pts_valid) {
     const int64_t pts = (int64_t)event->pts_us;
     if (!context->pipeline.source_fps_frames ||
         pts < context->pipeline.source_fps_start_pts) {
@@ -702,10 +759,32 @@ static int on_scrcpy_event(void *opaque,
     }
   }
   const int64_t pts = event->pts_valid ? (int64_t)event->pts_us : AV_NOPTS_VALUE;
-  if (tms_ffmpeg_vaapi_decoder_packet(context->decoder, event->data,
-          event->size, pts, remember_android_frame, context,
-          context->error, sizeof(context->error)) != 0)
-    return -1;
+  const uint8_t *packet_data = event->data;
+  uint32_t packet_size = event->size;
+  uint8_t *combined = NULL;
+  if (context->config_dirty && context->config_data && context->config_size) {
+    if (context->config_size > TMS_SCRCPY_MAX_PACKET_SIZE - event->size) {
+      set_error(context->error, sizeof(context->error),
+                "scrcpy H.264 configuration and frame exceed packet limit");
+      return -1;
+    }
+    combined = malloc(context->config_size + event->size);
+    if (!combined) {
+      set_error(context->error, sizeof(context->error),
+                "Out of memory combining scrcpy H.264 configuration and frame");
+      return -1;
+    }
+    memcpy(combined, context->config_data, context->config_size);
+    memcpy(combined + context->config_size, event->data, event->size);
+    packet_data = combined;
+    packet_size = (uint32_t)(context->config_size + event->size);
+  }
+  const int decoded = tms_ffmpeg_vaapi_decoder_packet(context->decoder,
+          packet_data, packet_size, pts, remember_android_frame, context,
+          context->error, sizeof(context->error));
+  free(combined);
+  if (decoded != 0) return -1;
+  if (context->config_dirty) context->config_dirty = false;
   return 0;
 }
 
@@ -862,6 +941,7 @@ done:
   }
   tms_ffmpeg_vaapi_decoder_close(context.decoder);
   av_frame_free(&context.latest_android);
+  free(context.config_data);
   tms_kms_session_close(&context.kms_session);
   tms_kms_gpu_compositor_destroy(context.compositor);
   tms_preview_socket_close(&p->preview);

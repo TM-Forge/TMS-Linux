@@ -189,6 +189,18 @@ export function normalizeNoiseSuppression(value) {
   return value;
 }
 
+// Screen capture pointer visibility. The media engine reads the runtime hide
+// marker so toggling applies live without restarting DRM/KMS capture.
+export function normalizeShowCursor(value) {
+  if (value === undefined || value === null) return true;
+  if (typeof value !== 'boolean') {
+    throw new ValidationError('showCursor must be a boolean', {
+      code: 'SHOW_CURSOR_INVALID',
+    });
+  }
+  return value;
+}
+
 // Sound gate: a meter-percent threshold (0 = off) below which the page sends
 // silence instead of mic audio. Purely client-side — stored here as the
 // user's preference, like micVolume.
@@ -259,6 +271,7 @@ export function loadConfig({ env = process.env } = {}) {
       micGate: normalizeMicGate(file.micGate),
       nearVoice: normalizeNearVoice(file.nearVoice),
       noiseSuppression: normalizeNoiseSuppression(file.noiseSuppression),
+      showCursor: normalizeShowCursor(file.showCursor),
     },
   };
 
@@ -278,6 +291,7 @@ export function readStreamSettings(configOrFile) {
     micGate: normalizeMicGate(parsed.micGate),
     nearVoice: normalizeNearVoice(parsed.nearVoice),
     noiseSuppression: normalizeNoiseSuppression(parsed.noiseSuppression),
+    showCursor: normalizeShowCursor(parsed.showCursor),
   };
 }
 
@@ -288,6 +302,7 @@ const STREAM_SETTING_KEYS = new Set([
   'micGate',
   'nearVoice',
   'noiseSuppression',
+  'showCursor',
 ]);
 
 export function writeStreamSettings(configOrFile, patch) {
@@ -318,6 +333,9 @@ export function writeStreamSettings(configOrFile, patch) {
   if ('noiseSuppression' in patch) {
     next.noiseSuppression = normalizeNoiseSuppression(patch.noiseSuppression);
   }
+  if ('showCursor' in patch) {
+    next.showCursor = normalizeShowCursor(patch.showCursor);
+  }
 
   const payload = `${JSON.stringify(next, null, 2)}\n`;
   fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -341,6 +359,7 @@ export function writeStreamSettings(configOrFile, patch) {
     micGate: normalizeMicGate(next.micGate),
     nearVoice: normalizeNearVoice(next.nearVoice),
     noiseSuppression: normalizeNoiseSuppression(next.noiseSuppression),
+    showCursor: normalizeShowCursor(next.showCursor),
   };
 }
 

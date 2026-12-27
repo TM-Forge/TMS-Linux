@@ -21,6 +21,7 @@ import { createDesktopCapture } from './scenes/desktop-capture.js';
 import { createRecordingManager } from './recording/session.js';
 import { createTtsEngine } from './tts/engine.js';
 import { createTikTokGateway } from './tts/gateway.js';
+import { applyCursorVisibility } from './media/cursor-visibility.js';
 
 const SHUTDOWN_TIMEOUT_MS = 5000;
 const KNOWN_FLAGS = new Set(['-h', '--help', '-v', '--version']);
@@ -87,6 +88,7 @@ async function main() {
   assertWaylandSession();
 
   const config = loadConfig();
+  applyCursorVisibility(readStreamSettings(config).showCursor);
   await ensureDir(config.paths.logsDir);
 
   const logger = createLogger({
@@ -245,6 +247,7 @@ async function main() {
         logger.warn('shutdown cleanup failed', { message: error.message });
       }));
     await Promise.allSettled(cleanup);
+    applyCursorVisibility(true);
 
     if (typeof server.closeIdleConnections === 'function') server.closeIdleConnections();
     server.close(() => {

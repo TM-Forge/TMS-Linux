@@ -14,6 +14,7 @@ import {
   qualityPreset,
 } from '../core/config.js';
 import { createRouter } from './router.js';
+import { applyCursorVisibility } from '../media/cursor-visibility.js';
 
 // Freeze at module load so a running process cannot claim a newly copied API.
 const apiRevision = createHash('sha256').update(readFileSync(new URL('./routes.js', import.meta.url))).digest('hex');
@@ -26,13 +27,14 @@ const START_BODY_KEYS = new Set([
   'micGate',
   'nearVoice',
   'noiseSuppression',
+  'showCursor',
   'audio',
   'desktopVolume',
   'micEnabled',
   'micDevice',
   'source',
 ]);
-const CONFIG_BODY_KEYS = new Set(['rtmp', 'quality', 'micVolume', 'micGate', 'nearVoice', 'noiseSuppression']);
+const CONFIG_BODY_KEYS = new Set(['rtmp', 'quality', 'micVolume', 'micGate', 'nearVoice', 'noiseSuppression', 'showCursor']);
 const RECORDING_BODY_KEYS = new Set([
   'audio',
   'desktopVolume',
@@ -140,6 +142,7 @@ export function createApiRouter({ config, logger, stream, ffmpeg = null, overlay
       throw new ValidationError('Stop the RTMP stream before changing the global FPS mode');
     }
     const saved = writeStreamSettings(config, body);
+    applyCursorVisibility(saved.showCursor);
     if (saved.quality !== before.quality) {
       const fps = qualityPreset(saved.quality).fps;
       await desktop?.setTargetFps?.(fps);
@@ -153,6 +156,7 @@ export function createApiRouter({ config, logger, stream, ffmpeg = null, overlay
       micVolume: saved.micVolume,
       micGate: saved.micGate,
       noiseSuppression: saved.noiseSuppression,
+      showCursor: saved.showCursor,
     });
     return { ...publicConfig(config), stream: saved };
   });
@@ -317,10 +321,13 @@ export function createApiRouter({ config, logger, stream, ffmpeg = null, overlay
     }
 
     const patch = {};
-    for (const key of ['rtmp', 'quality', 'micVolume', 'micGate', 'nearVoice', 'noiseSuppression']) {
+    for (const key of ['rtmp', 'quality', 'micVolume', 'micGate', 'nearVoice', 'noiseSuppression', 'showCursor']) {
       if (key in body) patch[key] = body[key];
     }
-    if (Object.keys(patch).length > 0) writeStreamSettings(config, patch);
+    if (Object.keys(patch).length > 0) {
+      const saved = writeStreamSettings(config, patch);
+      if ('showCursor' in patch) applyCursorVisibility(saved.showCursor);
+    }
 
     const overrides = {};
     if ('rtmp' in patch) overrides.rtmpUrl = patch.rtmp;

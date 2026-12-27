@@ -16,6 +16,7 @@ const el = {
   overview: document.getElementById('streamOverview'),
   nearVoice: document.getElementById('nearVoice'),
   nearVoiceValue: document.getElementById('nearVoiceValue'),
+  showCursor: document.getElementById('showCursor'),
   statePill: document.getElementById('statePill'),
   previewFrame: document.getElementById('previewFrame'),
   preview: document.getElementById('preview'),
@@ -73,6 +74,7 @@ const state = {
   calibrating: false,
   nearVoice: 40,
   noiseSuppression: true,
+  showCursor: true,
   encoder: null,
   capture: { active: false, starting: false, hasFrame: false, inputFps: 0, compositedFps: 0, previewFps: 0, previewConnected: false, displays: [] },
   audio: {
@@ -256,6 +258,8 @@ async function loadBootstrap() {
     el.nearVoiceValue.textContent = `${state.nearVoice}%`;
     state.noiseSuppression = config.stream?.noiseSuppression ?? true;
     el.nsToggle.checked = state.noiseSuppression;
+    state.showCursor = config.stream?.showCursor ?? true;
+    el.showCursor.checked = state.showCursor;
     state.gate = config.stream?.micGate ?? 0;
     el.gateLevel.value = String(state.gate);
     updateGateLabel();
@@ -971,6 +975,18 @@ el.nearVoice.addEventListener('change', () => {
 });
 
 el.calibrateBtn.addEventListener('click', calibrateMic);
+
+el.showCursor.addEventListener('change', async () => {
+  const next = el.showCursor.checked;
+  try {
+    await api('/api/config', { method: 'PATCH', body: { showCursor: next } });
+    state.showCursor = next;
+    notice(`Mouse cursor ${next ? 'shown' : 'hidden'} in capture.`, 'ok');
+  } catch (err) {
+    el.showCursor.checked = state.showCursor;
+    notice(err.message, 'err');
+  }
+});
 
 el.nsToggle.addEventListener('change', async () => {
   state.noiseSuppression = el.nsToggle.checked;

@@ -133,6 +133,7 @@ static int map_to_drm_prime(const AVFrame *source, AVBufferRef *drm_frames_ctx,
   if (source->format == AV_PIX_FMT_DRM_PRIME) {
     result = av_frame_ref(mapped, (AVFrame *)source);
   } else if (source->format == AV_PIX_FMT_VAAPI && drm_frames_ctx) {
+    mapped->format = AV_PIX_FMT_DRM_PRIME;
     mapped->hw_frames_ctx = av_buffer_ref(drm_frames_ctx);
     if (!mapped->hw_frames_ctx) {
       set_error(error, error_size, "FFmpeg could not retain the DRM frame context");
@@ -187,21 +188,52 @@ int tms_ffmpeg_frame_to_gpu_layer(const AVFrame *frame,
       (const AVDRMFrameDescriptor *)mapped->data[0];
   if (!descriptor || descriptor->nb_objects < 1 ||
       descriptor->nb_objects > (int)TMS_GPU_LAYER_MAX_FDS ||
-      descriptor->nb_layers != 1 || descriptor->layers[0].nb_planes < 1 ||
-      descriptor->layers[0].nb_planes > (int)TMS_GPU_LAYER_MAX_FDS ||
-      !descriptor->layers[0].format) {
+      descriptor->nb_layers < 1) {
     set_error(error, error_size, "Decoded DRM frame layout is not supported by the GPU compositor");
     av_frame_free(&mapped);
     return -1;
   }
 
-  const AVDRMLayerDescriptor *source_layer = &descriptor->layers[0];
+  uint32_t format = 0;
+  const AVDRMPlaneDescriptor *source_planes[TMS_GPU_LAYER_MAX_FDS] = {0};
+  uint32_t source_plane_count = 0;
+  if (descriptor->nb_layers == 1) {
+    const AVDRMLayerDescriptor *source_layer = &descriptor->layers[0];
+    if (source_layer->nb_planes < 1 ||
+        source_layer->nb_planes > (int)TMS_GPU_LAYER_MAX_FDS ||
+        !source_layer->format) {
+      set_error(error, error_size, "Decoded DRM frame layout is not supported by the GPU compositor");
+      av_frame_free(&mapped);
+      return -1;
+    }
+    format = source_layer->format;
+    source_plane_count = (uint32_t)source_layer->nb_planes;
+    for (uint32_t i = 0; i < source_plane_count; i++)
+      source_planes[i] = &source_layer->planes[i];
+  } else if (descriptor->nb_layers == 2 &&
+             descriptor->layers[0].nb_planes == 1 &&
+             descriptor->layers[1].nb_planes == 1 &&
+             descriptor->layers[0].format == DRM_FORMAT_R8 &&
+             descriptor->layers[1].format == DRM_FORMAT_GR88) {
+    /* VA-API DRM_PRIME mapping on AMD exposes NV12 as separate R8 (Y) and
+     * GR88 (UV) layers backed by one DMA-BUF object. Recombine them into one
+     * NV12 plane so the GLES external-image compositor imports the frame. */
+    format = DRM_FORMAT_NV12;
+    source_plane_count = 2;
+    source_planes[0] = &descriptor->layers[0].planes[0];
+    source_planes[1] = &descriptor->layers[1].planes[0];
+  } else {
+    set_error(error, error_size, "Decoded DRM frame layout is not supported by the GPU compositor");
+    av_frame_free(&mapped);
+    return -1;
+  }
+
   struct tms_kms_plane *plane = &layer->plane;
-  plane->format = source_layer->format;
+  plane->format = format;
   plane->width = (uint32_t)mapped->width;
   plane->height = (uint32_t)mapped->height;
   plane->rotation = 1u; /* DRM_MODE_ROTATE_0 */
-  plane->fd_count = (uint32_t)source_layer->nb_planes;
+  plane->fd_count = source_plane_count;
   plane->src_w = plane->width << 16;
   plane->src_h = plane->height << 16;
   plane->dst_x = dst_x;
@@ -220,8 +252,8 @@ int tms_ffmpeg_frame_to_gpu_layer(const AVFrame *frame,
   plane->color_range = mapped->color_range == AVCOL_RANGE_JPEG ? 1u : 0u;
 
   const uint64_t modifier = descriptor->objects[0].format_modifier;
-  for (int i = 0; i < source_layer->nb_planes; i++) {
-    const AVDRMPlaneDescriptor *source_plane = &source_layer->planes[i];
+  for (uint32_t i = 0; i < source_plane_count; i++) {
+    const AVDRMPlaneDescriptor *source_plane = source_planes[i];
     if (source_plane->object_index < 0 ||
         source_plane->object_index >= descriptor->nb_objects ||
         source_plane->pitch <= 0 || source_plane->pitch > UINT32_MAX ||

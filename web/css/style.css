@@ -152,6 +152,7 @@ body.native-preview-active::before{content:"";position:fixed;inset:0;background:
 body.native-preview-active .preview-panel,body.native-preview-active .preview-frame{background:transparent}
 body.native-preview-active .preview-panel>.panel-head,body.native-preview-active .preview-meta{background:var(--bg-1)}
 #screenControls{margin-top:14px}#captureBtn{width:100%}
+.cursor-control{margin-top:14px;padding-top:13px;border-top:1px solid var(--border-soft)}
 #androidControls{padding-top:16px}#androidControls .field-label:not(:first-child){margin-top:14px}#androidConnect{margin-top:14px;width:100%}
 
 
