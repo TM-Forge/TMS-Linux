@@ -28,7 +28,8 @@ TMS-Linux จับภาพหน้าจอผ่าน DRM/KMS หรือ�
 ## วิธีรัน
 
 ```bash
-./install.sh          # ติดตั้งไปที่ ~/TM-Forge/tms และแทนที่ของเดิมถ้ามีอยู่แล้ว
+./setup               # ตัวติดตั้ง TME/TSL บน TMR (หน้าตาแบบ TMG/TMA)
+TMFORGE_CLI_INSTALL=1 ./install.sh   # โหมด CLI/headless (ติดตั้ง broker + Node ด้วย)
 ~/TM-Forge/tms/run-tms.sh
 ```
 
@@ -56,7 +57,7 @@ workflow ของ GitHub Actions build บน GitHub เท่านั้น:
 
 ## asset ของ release
 
-`tms-linux-<version>.tar.gz` มี bundle `tms-<version>/` ที่รันได้ ประกอบด้วย TMA runtime, `runtime/` สื่อ, `src/`, `web/`, `TTS/`, `tools/` (รวม `tools/scrcpy/` และ `tools/tms-kms-broker`), `packaging/` (systemd unit + polkit policy), launcher, ไฟล์ desktop, `install.sh` และ `install-kms-broker.sh` สำหรับติดตั้งไปที่ `~/TM-Forge/tms` ไม่ต้องใช้ `/usr/bin/ffmpeg` หรือ Mesa ของระบบ
+`tms-linux-<version>.tar.gz` มี bundle `tms-<version>/` ที่รันได้ ประกอบด้วย TMA runtime, `runtime/` สื่อ, `src/`, `web/`, `TTS/`, `tools/` (รวม `tools/scrcpy/` และ `tools/tms-kms-broker`), `packaging/` (systemd unit + polkit policy), launcher, ไฟล์ desktop, `setup` (ตัวติดตั้ง TME/TSL บน TMR หน้าตาแบบ TMG/TMA), `install.sh` และ `install-kms-broker.sh` สำหรับติดตั้งไปที่ `~/TM-Forge/tms` ไม่ต้องใช้ `/usr/bin/ffmpeg` หรือ Mesa ของระบบ
 
 ## การตั้งค่า
 

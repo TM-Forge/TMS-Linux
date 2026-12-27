@@ -135,6 +135,12 @@ TMS_RUNTIME_ROOT="$OUT/runtime" "$ROOT/scripts/check-ffmpeg-runtime.sh" \
 
 cp "$ROOT/install.sh" "$OUT/install.sh"
 chmod +x "$OUT/install.sh"
+SETUP_TEMPLATE="$("$ROOT/scripts/fetch_tmr_setup.sh")"
+node "$ROOT/scripts/build-bundle-setup.cjs" --template "$SETUP_TEMPLATE" --out "$OUT/setup" \
+  --name tms --title TMS --version "$VER" --app-id tms --launcher run-tms.sh \
+  --desktop-file TMS.desktop --icon-file favicon.svg --icon-rgba "$ROOT/packaging/setup-icon.rgba"
+chmod +x "$OUT/setup"
+[[ -x "$OUT/setup" ]] || die "bundle setup binary is missing"
 node "$TMOS_SCRIPTS/prepare_app_bundle.cjs" "$OUT" tms "$VER"
 command -v desktop-file-validate >/dev/null && desktop-file-validate "$OUT/TMS.desktop"
 tar -C "$DIST" -czf "$DIST/$NAME.tar.gz" "$NAME"

@@ -8,6 +8,9 @@ APP_NAME="tms"
 LAUNCHER="run-tms.sh"
 DESKTOP_NAME="TMS.desktop"
 SRC_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+if [[ -x "$SRC_DIR/setup" && -n "${WAYLAND_DISPLAY:-}" && "${TMFORGE_CLI_INSTALL:-0}" != "1" ]]; then
+  exec "$SRC_DIR/setup" "$@"
+fi
 ROOT="${TMFORGE_ROOT:-$HOME/TM-Forge}"
 DEST="$ROOT/$APP_NAME"
 DATA_HOME="${XDG_DATA_HOME:-$HOME/.local/share}"
