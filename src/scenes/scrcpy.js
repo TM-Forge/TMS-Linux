@@ -197,18 +197,16 @@ export function createPhoneManager({dataDir,mediaEnginePath=fileURLToPath(new UR
           try{
             const report=JSON.parse(line);if(report?.type!=='media')continue;
             sequence=Number(report.captured)||0;
-            const previousWidth=videoWidth,previousHeight=videoHeight;
-            const reportedWidth=Number(report.sourceWidth)||previousWidth;
-            const reportedHeight=Number(report.sourceHeight)||previousHeight;
+            const reportedWidth=Number(report.sourceWidth)||videoWidth;
+            const reportedHeight=Number(report.sourceHeight)||videoHeight;
             if(reportedWidth>0&&reportedHeight>0){
               videoWidth=reportedWidth;videoHeight=reportedHeight;
-              if(previousWidth>0&&previousHeight>0&&(reportedWidth!==previousWidth||reportedHeight!==previousHeight)){
-                const oldAspect=previousWidth/previousHeight,newAspect=reportedWidth/reportedHeight;
-                if(Math.abs(oldAspect-newAspect)>0.01){
-                  const fitted=autoFitAndroidLayout(settings,videoWidth,videoHeight);
-                  if(fitted.x!==settings.x||fitted.y!==settings.y||fitted.width!==settings.width||fitted.height!==settings.height){
-                    settings=fitted;persist();applyAndroidLayout(settings);
-                  }
+              const layoutAspect=settings.width/settings.height;
+              const videoAspect=videoWidth/videoHeight;
+              if(Math.abs(layoutAspect-videoAspect)>0.01){
+                const fitted=autoFitAndroidLayout(settings,videoWidth,videoHeight);
+                if(fitted.x!==settings.x||fitted.y!==settings.y||fitted.width!==settings.width||fitted.height!==settings.height){
+                  settings=fitted;persist();applyAndroidLayout(settings);
                 }
               }
             }

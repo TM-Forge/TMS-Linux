@@ -44,7 +44,7 @@ export class AndroidScene {
     if(!this.initialized){this.bitrate.value=data.bitrate??50000000;this.initialized=true;}
     this.onChange();
   }
-  async pump(){if(this.closed)return;try{this.update(await this.request('/api/android'));}catch{}if(!this.closed)this.timer=setTimeout(()=>this.pump(),500);}
+  async pump(){if(this.closed)return;try{this.update(await this.request('/api/android'));}catch{}if(!this.closed)this.timer=setTimeout(()=>this.pump(),100);}
   draw(ctx){
     // The Android picture is DMA-BUF-backed and presented by TMA's native GPU
     // preview layer. Canvas is kept for the existing layer editor surface only.

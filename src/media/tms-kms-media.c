@@ -738,8 +738,11 @@ static int on_scrcpy_event(void *opaque,
                            const struct tms_scrcpy_event *event) {
   struct android_media_context *context = opaque;
   if (event->type == TMS_SCRCPY_SESSION) {
+    const bool changed = context->pipeline.source_width != event->width ||
+                         context->pipeline.source_height != event->height;
     context->pipeline.source_width = event->width;
     context->pipeline.source_height = event->height;
+    if (changed) report_status(&context->pipeline, "running", true);
     return 0;
   }
   if (event->type != TMS_SCRCPY_PACKET) return 0;
