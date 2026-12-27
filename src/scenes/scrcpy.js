@@ -12,7 +12,22 @@ import { PROJECT_ROOT } from '../core/config.js';
 import { fileURLToPath } from 'node:url';
 
 const execute = promisify(execFile);
-export const SCRCPY_VERSION = '5.2';
+function readConfiguredScrcpyVersion() {
+  if (process.env.TMS_SCRCPY_VERSION) return process.env.TMS_SCRCPY_VERSION;
+  try {
+    const text = fs.readFileSync(path.join(PROJECT_ROOT, 'build-settings.conf'), 'utf8');
+    for (const raw of text.split(/\r?\n/)) {
+      const line = raw.trim();
+      if (!line || line.startsWith('#') || !line.includes('=')) continue;
+      const index = line.indexOf('=');
+      if (line.slice(0, index).trim() !== 'SCRCPY_VERSION') continue;
+      const value = line.slice(index + 1).split('#')[0].trim();
+      if (value) return value;
+    }
+  } catch {}
+  return '5.2';
+}
+export const SCRCPY_VERSION = readConfiguredScrcpyVersion();
 export const SCRCPY_VIDEO_PROTOCOL_SERIES = '5';
 export const MAX_SCRCPY_BITRATE = 50000000;
 export const DEFAULT_SCRCPY_BITRATE = 50000000;

@@ -43,7 +43,7 @@ jobs:
       - name: Package release asset
         run: |
           set -euo pipefail
-          VERSION="$(tr -d '[:space:]' < APP_VERSION)"
+          VERSION="$(bash -c 'source scripts/build-settings.sh; printf "%s" "$APP_VERSION"' )"
           SRC=".tmos-ci/TMOS-data/output/apps/TMS/tms-$VERSION.tar.gz"
           [[ -s "$SRC" ]] || { echo "TMS package missing: $SRC" >&2; exit 1; }
           cp "$SRC" "tms-linux-$VERSION.tar.gz"

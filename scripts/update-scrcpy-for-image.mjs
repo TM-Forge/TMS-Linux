@@ -1,4 +1,5 @@
 import fs from 'node:fs/promises';
+import fsSync from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { installScrcpyVersion } from '../src/scenes/updater.js';
@@ -7,7 +8,22 @@ const scriptDirectory = path.dirname(fileURLToPath(import.meta.url));
 const repositoryRoot = path.resolve(scriptDirectory, '..');
 const workRoot = process.env.TMOS_APP_WORK_ROOT || path.join(repositoryRoot, '.tmos-cache');
 const root = process.env.TMS_SCRCPY_ROOT || path.join(workRoot, 'TMS', 'scrcpy');
-const version = process.env.TMS_SCRCPY_VERSION || '5.2';
+function configuredVersion() {
+  if (process.env.TMS_SCRCPY_VERSION) return process.env.TMS_SCRCPY_VERSION;
+  try {
+    const text = fsSync.readFileSync(path.join(repositoryRoot, 'build-settings.conf'), 'utf8');
+    for (const raw of text.split(/\r?\n/)) {
+      const line = raw.trim();
+      if (!line || line.startsWith('#') || !line.includes('=')) continue;
+      const index = line.indexOf('=');
+      const key = line.slice(0, index).trim();
+      const value = line.slice(index + 1).split('#')[0].trim();
+      if (key === 'SCRCPY_VERSION' && value) return value;
+    }
+  } catch {}
+  return '5.2';
+}
+const version = configuredVersion();
 const required = ['adb', 'scrcpy', 'scrcpy-server'];
 
 async function completeAndMatching() {

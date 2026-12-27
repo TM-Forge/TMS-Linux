@@ -37,7 +37,24 @@ function isPlainObject(value) {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+function readBuildSetting(key) {
+  try {
+    const text = fs.readFileSync(path.join(PROJECT_ROOT, 'build-settings.conf'), 'utf8');
+    for (const raw of text.split(/\r?\n/)) {
+      const line = raw.trim();
+      if (!line || line.startsWith('#') || !line.includes('=')) continue;
+      const index = line.indexOf('=');
+      if (line.slice(0, index).trim() !== key) continue;
+      const value = line.slice(index + 1).split('#')[0].trim();
+      if (value) return value;
+    }
+  } catch {}
+  return '';
+}
+
 function readVersion() {
+  const configured = readBuildSetting('APP_VERSION');
+  if (configured) return configured;
   try {
     return fs.readFileSync(path.join(PROJECT_ROOT, 'APP_VERSION'), 'utf8').trim() || '0.0.0';
   } catch {

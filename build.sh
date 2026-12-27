@@ -2,6 +2,8 @@
 # TMS — build the shared TMA shell once, then pack TMS + native media tools.
 set -euo pipefail
 ROOT="$(cd $(dirname "${BASH_SOURCE[0]}") && pwd)"
+# shellcheck disable=SC1091
+source "$ROOT/scripts/build-settings.sh"
 REPO_ROOT="$(cd -- "$ROOT/../.." && pwd)"
 [[ -d "$REPO_ROOT/App/TMA" ]] || REPO_ROOT="$ROOT"
 TMOS_SCRIPTS="$ROOT/scripts"
@@ -21,7 +23,7 @@ case "${1:-}" in
 esac
 log 'Packing TMS (shared TMA runtime)'
 "$ROOT/pack.sh"
-VER="$(cat "$ROOT/APP_VERSION")"
+VER="$APP_VERSION"
 printf '\n==> build finished\n'
 printf '  portable bundle       %s/tms-%s/\n' "$APP_OUTPUT_DIR" "$VER"
 printf '  tarball               %s/tms-%s.tar.gz\n' "$APP_OUTPUT_DIR" "$VER"

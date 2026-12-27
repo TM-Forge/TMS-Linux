@@ -2,8 +2,13 @@
 # Fetch the pinned TMR Linux setup runtime for application bundles.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-VERSION="${1:-$(tr -d '[:space:]' < "$ROOT/TMR_VERSION")}"
-[[ -n "$VERSION" ]] || { echo 'error: TMR_VERSION is empty' >&2; exit 1; }
+# shellcheck disable=SC1091
+source "$ROOT/scripts/build-settings.sh"
+if [[ -z "${1:-}" && -z "${TMR_VERSION:-}" && -f "$ROOT/TMR_VERSION" ]]; then
+  TMR_VERSION="$(tr -d '[:space:]' < "$ROOT/TMR_VERSION")"
+fi
+VERSION="${1:-${TMR_VERSION:-}}"
+[[ -n "$VERSION" ]] || { echo 'error: TMR_VERSION is empty in build-settings.conf' >&2; exit 1; }
 DEST="$ROOT/.tmos-cache/tmr/$VERSION"
 OUT="$DEST/tmr-linux-setup"
 if [[ -x "$OUT" && -s "$OUT.sha256" ]]; then

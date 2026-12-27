@@ -37,7 +37,18 @@ TMFORGE_CLI_INSTALL=1 ./install.sh   # โหมด CLI/headless (ติดต�
 
 `install.sh` ติดตั้ง/อัปเดต Node.js ล่าสุดผ่าน `dnf install -y nodejs` และติดตั้ง/อัปเดต DRM/KMS broker (`tmos-tms-kms-broker.service`), polkit action `com.tmos.tms.capture-screen` และไบนารี `tms-kms-broker` ไว้ในระบบ (ต้องยืนยันสิทธิ์ผู้ดูแลระบบ) เพื่อให้จับภาพหน้าจอผ่าน DRM/KMS ได้ ถ้าต้องการติดตั้งเฉพาะ broker ให้รัน `sudo ~/TM-Forge/TMS/install-kms-broker.sh ~/TM-Forge/TMS` (หรือข้ามด้วย `TMS_SKIP_BROKER_SETUP=1`)
 
-แอปมาพร้อม scrcpy 5.2 ใน `tools/scrcpy/` ของ bundle และจะค้นหา scrcpy จาก path ใหม่ `~/TM-Forge/TMS/tools/scrcpy` หรือใช้ `TMS_SCRCPY_ROOT` ถ้ากำหนดเอง
+แอปมาพร้อม scrcpy ตาม `SCRCPY_VERSION` ใน `build-settings.conf` (ปัจจุบัน `5.2`) ใน `tools/scrcpy/` ของ bundle และจะค้นหา scrcpy จาก path ใหม่ `~/TM-Forge/TMS/tools/scrcpy` หรือใช้ `TMS_SCRCPY_ROOT` ถ้ากำหนดเอง
+
+## ตั้งเวอร์ชัน (build-settings.conf)
+
+แก้เวอร์ชันทั้งหมดได้ที่ไฟล์ `build-settings.conf` หน้า root ของ repo ก่อน `./build.sh` / `./pack.sh` / `./update.sh`:
+
+- `APP_VERSION` — เวอร์ชันของ TMS (ชื่อ bundle/tarball/release)
+- `TMR_VERSION` — release ของ TMG-Runtime ที่ใช้เป็น setup installer template
+- `SCRCPY_VERSION` — release ของ scrcpy ที่ฝังใน `tools/scrcpy`
+- `TMA_VERSION` — release ของ TMA-Linux (`latest` หรือ `vX.Y.Z`)
+
+ค่าใน `build-settings.conf` ถูกคัดลอกเข้า bundle และใช้ตอน build/update โดยตรง (override ชั่วคราวได้ด้วย env ชื่อเดียวกับ key) legacy files อย่าง `APP_VERSION`/`TMR_VERSION` ยังอยู่ใน repo เพื่อความเข้ากันได้
 
 ตัว launcher จะตรวจสอบ runtime สื่อที่ฝังอยู่และ shared TMA bridge เริ่มเซิร์ฟเวอร์ Node แล้วเปิดหน้าต่าง TMA ด้วย `--app-id TMS --size 1280x720 --open-url`
 

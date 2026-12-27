@@ -4,6 +4,8 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck disable=SC1091
+source "$ROOT/scripts/build-settings.sh"
 REPO_ROOT="$(cd -- "$ROOT/../.." && pwd)"
 [[ -d "$REPO_ROOT/App/TMA" ]] || REPO_ROOT="$ROOT"
 TMOS_SCRIPTS="$ROOT/scripts"
@@ -69,7 +71,7 @@ sed -n 's/^#define TMS_KMS_GPU_COMPOSITOR_ABI_VERSION \([0-9][0-9]*\)u$/\1/p' \
 [[ "$(wc -l <"$GPU_ABI_TMP")" -eq 1 ]] || die "could not determine the KMS GPU compositor ABI version"
 GPU_ABI="$(tr -d '\n' <"$GPU_ABI_TMP")"
 
-VER="$(cat "$ROOT/APP_VERSION")"
+VER="$APP_VERSION"
 NAME="tms-$VER"
 DIST="$APP_OUTPUT_DIR"
 OUT="$DIST/$NAME"
@@ -101,7 +103,8 @@ cp -a "$ROOT/src" "$OUT/src"
 cp -a "$ROOT/web" "$OUT/web"
 cp -a "$ROOT/TTS" "$OUT/TTS"
 mkdir -p "$OUT/tools"
-cp "$ROOT/APP_VERSION" "$OUT/APP_VERSION"
+printf '%s\n' "$VER" > "$OUT/APP_VERSION"
+cp "$ROOT/build-settings.conf" "$OUT/build-settings.conf"
 cp "$ROOT/run-tms.sh" "$OUT/run-tms.sh"
 cp "$ROOT/scripts/check-ffmpeg-runtime.sh" "$OUT/check-ffmpeg-runtime.sh"
 cp "$ROOT/scripts/check-native-bridge.sh" "$OUT/check-native-bridge.sh"
