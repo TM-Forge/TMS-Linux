@@ -307,43 +307,14 @@ export function createStreamManager({
         lastAudioAt: 0,
       };
 
-      if (nativePublisher) {
-        try {
-          session.capture = await mediaPublisher.call(source === 'screen' ? videoSources.desktop : videoSources.phone, {
-            fps: preset.fps,
-            destination: child.stdin,
-            onStatus: (report) => {
-              if (session?.id !== id || !report) return;
-              session.stats.videoFrames = Number(report.captured) || 0;
-              session.stats.encodedFrames = Number(report.encoded) || 0;
-              session.stats.submittedFps =
-                Number(report.compositedFps ?? report.captureFps) || 0;
-              session.stats.encodedFps = Number(report.encodedFps) || 0;
-              session.stats.droppedFrames = Number(report.dropped) || 0;
-              if (session.stats.videoFrames > 0 && session.state === 'starting') {
-                session.state = 'live';
-                session.liveAt = Date.now();
-                logger?.info('DRM/KMS H.264 video reached publisher', { source, target: session.target, quality: session.quality });
-              }
-            },
-          });
-          session.capture.child.once('close', (code, signal) => {
-            if (session?.id !== id || ['stopping', 'error'].includes(session.state)) return;
-            fail('MEDIA_CAPTURE_EXITED', `DRM/KMS media engine stopped (${code ?? signal ?? 'unknown'})`);
-          });
-        } catch (error) {
-          killChild({ resumePreview: true });
-          clearTimers();
-          session = null;
-          throw new StreamError(`Could not start the ${source} DRM/KMS media pipeline: ${error.message}`, {
-            code: 'MEDIA_CAPTURE_FAILED', status: 503, cause: error,
-          });
-        }
-      }
+      let rejectStartFailure = null;
+      const startFailure = new Promise((_, reject) => { rejectStartFailure = reject; });
+      let startSettled = false;
 
       child.once('error', (err) => {
         if (!session || session.id !== id) return;
         fail('FFMPEG_SPAWN_FAILED', `cannot run ffmpeg: ${err.message}`);
+        if (!startSettled) rejectStartFailure?.(err);
       });
       const inputFailed = () => {
         if (session?.id === id && session.state !== 'stopping' && session.state !== 'error') fail('FFMPEG_INPUT_CLOSED', 'the encoder closed its input — check the RTMP connection');
@@ -363,9 +334,13 @@ export function createStreamManager({
         } else if (text) pushStderr(text);
       }
       child.once('close', (code, signal) => {
-        if (session?.id !== id) return;
         if (encoderStderrPending) encoderLine(encoderStderrPending);
+        if (session?.id !== id) return;
         onChildExit(code, signal);
+        if (!startSettled) {
+          const detail = session.stderr?.slice(-2).join(' | ');
+          rejectStartFailure?.(new Error(detail || `ffmpeg exited before capture started (${code ?? signal ?? 'unknown'})`));
+        }
       });
       child.stderr?.on('data', (chunk) => {
         if (session?.id !== id) return;
@@ -377,6 +352,45 @@ export function createStreamManager({
         }
         if (encoderStderrPending.length > 8192) { pushStderr(encoderStderrPending.slice(-8192)); encoderStderrPending = ''; }
       });
+
+      if (nativePublisher) {
+        try {
+          const capturePromise = mediaPublisher.call(source === 'screen' ? videoSources.desktop : videoSources.phone, {
+            fps: preset.fps,
+            destination: child.stdin,
+            onStatus: (report) => {
+              if (session?.id !== id || !report) return;
+              session.stats.videoFrames = Number(report.captured) || 0;
+              session.stats.encodedFrames = Number(report.encoded) || 0;
+              session.stats.submittedFps =
+                Number(report.compositedFps ?? report.captureFps) || 0;
+              session.stats.encodedFps = Number(report.encodedFps) || 0;
+              session.stats.droppedFrames = Number(report.dropped) || 0;
+              if (session.stats.videoFrames > 0 && session.state === 'starting') {
+                session.state = 'live';
+                session.liveAt = Date.now();
+                logger?.info('DRM/KMS H.264 video reached publisher', { source, target: session.target, quality: session.quality });
+              }
+            },
+          });
+          session.capture = await Promise.race([capturePromise, startFailure]);
+          startSettled = true;
+          session.capture.child.once('close', (code, signal) => {
+            if (session?.id !== id || ['stopping', 'error'].includes(session.state)) return;
+            fail('MEDIA_CAPTURE_EXITED', `DRM/KMS media engine stopped (${code ?? signal ?? 'unknown'})`);
+          });
+        } catch (error) {
+          startSettled = true;
+          killChild({ resumePreview: true });
+          clearTimers();
+          session = null;
+          throw new StreamError(`Could not start the ${source} DRM/KMS media pipeline: ${error.message}`, {
+            code: 'MEDIA_CAPTURE_FAILED', status: 503, cause: error,
+          });
+        }
+      } else {
+        startSettled = true;
+      }
 
       session.timer = setInterval(tick, 1000);
       if (typeof session.timer.unref === 'function') session.timer.unref();

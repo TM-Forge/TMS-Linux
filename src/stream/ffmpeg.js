@@ -389,9 +389,9 @@ export function buildFfmpegPublisherArgs({ rtmpUrl, audio = true } = {}) {
   }
   const args = [
     '-hide_banner', '-loglevel', 'warning', '-nostdin', '-nostats',
-    '-thread_queue_size', '32', '-f', 'matroska', '-i', 'pipe:0',
+    '-f', 'matroska', '-i', 'pipe:0',
   ];
-  if (audio) args.push('-f', 's16le', '-ar', '48000', '-ac', '1', '-thread_queue_size', '512', '-i', 'pipe:3');
+  if (audio) args.push('-f', 's16le', '-ar', '48000', '-ac', '1', '-i', 'pipe:3');
   args.push('-map', '0:v:0');
   if (audio) args.push('-map', '1:a:0');
   args.push('-c:v', 'copy');

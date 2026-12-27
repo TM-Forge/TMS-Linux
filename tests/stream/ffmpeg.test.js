@@ -252,6 +252,7 @@ test('native KMS publisher copies timestamped H.264 and keeps PCM audio on the e
   assert.ok(args.includes('-f') && args.includes('matroska') && args.includes('pipe:0'));
   assert.ok(args.includes('pipe:3'));
   assert.ok(args.includes('-c:v') && args[args.indexOf('-c:v') + 1] === 'copy');
+  assert.ok(!args.includes('-thread_queue_size'), 'bundled FFmpeg rejects thread_queue_size on pipe inputs');
   assert.ok(!args.includes('-vaapi_device'));
   assert.ok(args.includes('-c:a') && args[args.indexOf('-c:a') + 1] === 'aac');
   assert.equal(args.at(-1), 'rtmp://example.com/live/key');

@@ -240,6 +240,20 @@ export function createDesktopCapture({
       else if (report.state === 'running' && Number(report.captured) > 0) resolveReady();
     });
     const readyTimeout = setTimeout(() => rejectReady(new Error('DRM/KMS media engine did not deliver a frame within 20 seconds')), 20000);
+    const onDestinationGone = () => {
+      if (Number(lastReport?.captured) > 0) return;
+      rejectReady(new Error('publisher input closed before capture was ready'));
+    };
+    if (destination && typeof destination.once === 'function') {
+      destination.once('error', onDestinationGone);
+      destination.once('close', onDestinationGone);
+    }
+    const cleanupDestination = () => {
+      if (destination && typeof destination.removeListener === 'function') {
+        destination.removeListener('error', onDestinationGone);
+        destination.removeListener('close', onDestinationGone);
+      }
+    };
     const processFailure = new Promise((_, reject) => {
       current.once('error', (cause) => reject(cause));
       current.once('close', (code, signal) => {
@@ -250,11 +264,13 @@ export function createDesktopCapture({
     try { await Promise.race([ready, processFailure]); }
     catch (cause) {
       clearTimeout(readyTimeout);
+      cleanupDestination();
       await stopCurrent();
       state = 'error'; error = cause.message;
       throw cause;
     }
     clearTimeout(readyTimeout);
+    cleanupDestination();
     return {
       child: current,
       stop: async ({ resumePreview = true } = {}) => {
