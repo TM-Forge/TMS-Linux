@@ -12,8 +12,8 @@ import { PROJECT_ROOT } from '../core/config.js';
 import { fileURLToPath } from 'node:url';
 
 const execute = promisify(execFile);
-export const SCRCPY_VERSION = '5.0.1';
-export const SCRCPY_VIDEO_PROTOCOL_SERIES = '5.0';
+export const SCRCPY_VERSION = '5.2';
+export const SCRCPY_VIDEO_PROTOCOL_SERIES = '5';
 export const MAX_SCRCPY_BITRATE = 50000000;
 export const DEFAULT_SCRCPY_BITRATE = 50000000;
 export const SCRCPY_MAX_FPS = 30;
@@ -22,7 +22,7 @@ const SCRCPY_REQUIRED_FILES = ['adb', 'scrcpy', 'scrcpy-server'];
 function hasScrcpyTools(root) {
   return SCRCPY_REQUIRED_FILES.every((name) => fs.existsSync(path.join(root, name)));
 }
-// Resolve scrcpy from the app bundle at tools/scrcpy (new ~/TM-Forge/tms
+// Resolve scrcpy from the app bundle at tools/scrcpy (new ~/TM-Forge/TMS
 // layout) or from an explicit TMS_SCRCPY_ROOT override.
 export function resolveScrcpyRoot(env = process.env, projectRoot = PROJECT_ROOT) {
   const explicit = typeof env.TMS_SCRCPY_ROOT === 'string' ? env.TMS_SCRCPY_ROOT.trim() : '';
@@ -87,7 +87,7 @@ export function createPhoneManager({dataDir,mediaEnginePath=fileURLToPath(new UR
   let updating=false;
   let targetFps=SUPPORTED_SCRCPY_FPS.includes(initialFps)?initialFps:SCRCPY_MAX_FPS;
   const version=()=>{try{return JSON.parse(fs.readFileSync(path.join(systemScrcpyRoot,'version.json'),'utf8')).version||SCRCPY_VERSION;}catch{return SCRCPY_VERSION;}};
-  const protocolCompatible=()=>/^\d+\.\d+(?:\.\d+)?$/.test(version())&&version().split('.').slice(0,2).join('.')===SCRCPY_VIDEO_PROTOCOL_SERIES;
+  const protocolCompatible=()=>/^\d+\.\d+(?:\.\d+)?$/.test(version())&&version().split('.')[0]===SCRCPY_VIDEO_PROTOCOL_SERIES;
   let state='off',error=null,generation=0,server=null,decoder=null,audioForwarder=null,videoSocket=null,port=null,remote=null,retry=null,firstTimer=null;
   let activeSerial=null,displayId=null;
   let startRequest=0,activeMode=null;

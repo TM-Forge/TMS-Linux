@@ -137,7 +137,7 @@ cp "$ROOT/install.sh" "$OUT/install.sh"
 chmod +x "$OUT/install.sh"
 SETUP_TEMPLATE="$("$ROOT/scripts/fetch_tmr_setup.sh")"
 node "$ROOT/scripts/build-bundle-setup.cjs" --template "$SETUP_TEMPLATE" --out "$OUT/setup" \
-  --name tms --title TMS --version "$VER" --app-id tms --launcher run-tms.sh \
+  --name TMS --title TMS --version "$VER" --app-id tms --launcher run-tms.sh \
   --desktop-file TMS.desktop --icon-file favicon.svg --icon-rgba "$ROOT/packaging/setup-icon.rgba"
 chmod +x "$OUT/setup"
 [[ -x "$OUT/setup" ]] || die "bundle setup binary is missing"

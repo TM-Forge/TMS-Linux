@@ -88,7 +88,7 @@ async function installArchive({ root, version, digest, url, fetchFn = fetch, run
   }
 }
 
-export async function updateScrcpy({ root, currentVersion, fetchFn = fetch, runner = execute, supportedProtocolSeries = '5.0' }) {
+export async function updateScrcpy({ root, currentVersion, fetchFn = fetch, runner = execute, supportedProtocolSeries = '5' }) {
   if (process.platform !== 'linux' || process.arch !== 'x64') throw new Error('The TMOS scrcpy updater requires Linux x86_64');
   validateVersionTag(currentVersion);
   const response = await fetchFn(`${RELEASE_API}/latest`, {
@@ -100,7 +100,7 @@ export async function updateScrcpy({ root, currentVersion, fetchFn = fetch, runn
   const version = String(release.tag_name ?? '').replace(/^v/, '');
   if (!/^\d+\.\d+(?:\.\d+)?$/.test(version) || release.prerelease || release.draft) throw new Error('Invalid stable scrcpy release');
   if (compareVersions(version, currentVersion) <= 0) return { version: currentVersion, updated: false };
-  if (version.split('.').slice(0, 2).join('.') !== supportedProtocolSeries) {
+  if (version.split('.')[0] !== supportedProtocolSeries) {
     throw new Error(`scrcpy ${version} uses an unsupported video protocol series; the TMS packet parser currently supports ${supportedProtocolSeries}.x`);
   }
   const { digest, url } = validateAsset(release, version);

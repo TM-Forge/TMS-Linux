@@ -7,7 +7,7 @@ const scriptDirectory = path.dirname(fileURLToPath(import.meta.url));
 const repositoryRoot = path.resolve(scriptDirectory, '..');
 const workRoot = process.env.TMOS_APP_WORK_ROOT || path.join(repositoryRoot, '.tmos-cache');
 const root = process.env.TMS_SCRCPY_ROOT || path.join(workRoot, 'TMS', 'scrcpy');
-const version = process.env.TMS_SCRCPY_VERSION || '5.0.1';
+const version = process.env.TMS_SCRCPY_VERSION || '5.2';
 const required = ['adb', 'scrcpy', 'scrcpy-server'];
 
 async function completeAndMatching() {
