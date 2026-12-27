@@ -17,7 +17,7 @@ int main(void) {
 
   GVariant *request = g_variant_ref_sink(g_variant_new(
       "((s@a{sv})s@a{ss}us)", "unix-process", g_variant_builder_end(&subject),
-      "com.tmos.tms.capture-screen", g_variant_builder_end(&details), 1u, ""));
+      "com.tmforge.tms.capture-screen", g_variant_builder_end(&details), 1u, ""));
   GVariant *polkit_subject = g_variant_get_child_value(request, 0);
   GVariant *properties = g_variant_get_child_value(polkit_subject, 1);
   assert_u32(properties, "pid", 1234);

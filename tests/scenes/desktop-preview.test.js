@@ -4,7 +4,7 @@ import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
 import { createApiRouter } from '../../src/server/routes.js';
 import { createDesktopCapture } from '../../src/scenes/desktop-capture.js';
-import { tmosFfmpegEnv } from '../../src/stream/ffmpeg.js';
+import { tmforgeFfmpegEnv } from '../../src/stream/ffmpeg.js';
 
 function mediaChild() {
   const child = new EventEmitter();
@@ -41,7 +41,7 @@ test('desktop capture launches only the DRM/KMS media engine and reports capture
     '/run/user/1000/tms-kms-preview-1000.sock');
   assert.equal(invocation[2].env.TMS_KMS_OVERLAY_SOCKET,
     '/run/user/1000/tms-kms-overlay-1000.sock');
-  assert.equal(invocation[2].env.LD_LIBRARY_PATH, tmosFfmpegEnv({ ...process.env, LD_LIBRARY_PATH: '/untrusted/lib' }).LD_LIBRARY_PATH);
+  assert.equal(invocation[2].env.LD_LIBRARY_PATH, tmforgeFfmpegEnv({ ...process.env, LD_LIBRARY_PATH: '/untrusted/lib' }).LD_LIBRARY_PATH);
   assert.equal(Object.hasOwn(invocation[2].env, 'LD_PRELOAD'), false);
   assert.equal(Object.hasOwn(invocation[2].env, 'LD_AUDIT'), false);
   assert.equal(Object.hasOwn(invocation[2].env, 'LD_ORIGIN_PATH'), false);

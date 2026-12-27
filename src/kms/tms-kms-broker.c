@@ -30,7 +30,7 @@
 #include <xf86drm.h>
 #include <xf86drmMode.h>
 
-#define POLKIT_ACTION "com.tmos.tms.capture-screen"
+#define POLKIT_ACTION "com.tmforge.tms.capture-screen"
 #define CARD_DIR "/dev/dri"
 #define MAX_PACKET (sizeof(struct tms_kms_response) + TMS_KMS_MAX_DISPLAYS * sizeof(struct tms_kms_display) + TMS_KMS_MAX_PLANES * sizeof(struct tms_kms_plane))
 
@@ -857,9 +857,9 @@ static void *serve_client(void *arg) {
 int main(void) {
   openlog("tms-kms-broker", LOG_PID, LOG_DAEMON);
   if (geteuid() != 0) { fprintf(stderr, "tms-kms-broker must run as root from its systemd unit\n"); return 1; }
-  if (mkdir("/run/tmos", 0755) != 0 && errno != EEXIST) { perror("mkdir /run/tmos"); return 1; }
+  if (mkdir("/run/tmforge", 0755) != 0 && errno != EEXIST) { perror("mkdir /run/tmforge"); return 1; }
   struct stat dir_st;
-  if (lstat("/run/tmos", &dir_st) != 0 || !S_ISDIR(dir_st.st_mode) || dir_st.st_uid != 0) { fprintf(stderr, "unsafe /run/tmos directory\n"); return 1; }
+  if (lstat("/run/tmforge", &dir_st) != 0 || !S_ISDIR(dir_st.st_mode) || dir_st.st_uid != 0) { fprintf(stderr, "unsafe /run/tmforge directory\n"); return 1; }
   /* The socket is reachable by the desktop user (who is normally not in the
      render group on Fedora); every request is still authorized below using
      SO_PEERCRED, the active Wayland session check and Polkit for capture. */

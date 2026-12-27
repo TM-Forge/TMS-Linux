@@ -52,7 +52,7 @@ struct tms_ffmpeg_vaapi_decoder *tms_ffmpeg_vaapi_decoder_open(
   const AVCodec *codec = avcodec_find_decoder_by_name("h264");
   if (!codec) {
     set_error(error, error_size,
-              "TMOS FFmpeg does not include the H.264 decoder");
+              "TMFORGE FFmpeg does not include the H.264 decoder");
     return NULL;
   }
   bool has_vaapi_h264 = false;
@@ -69,7 +69,7 @@ struct tms_ffmpeg_vaapi_decoder *tms_ffmpeg_vaapi_decoder_open(
   }
   if (!has_vaapi_h264) {
     set_error(error, error_size,
-              "TMOS FFmpeg H.264 decoder has no VA-API hardware-device path");
+              "TMFORGE FFmpeg H.264 decoder has no VA-API hardware-device path");
     return NULL;
   }
   struct tms_ffmpeg_vaapi_decoder *decoder = calloc(1, sizeof(*decoder));
@@ -102,7 +102,7 @@ struct tms_ffmpeg_vaapi_decoder *tms_ffmpeg_vaapi_decoder_open(
   decoder->codec->flags |= AV_CODEC_FLAG_LOW_DELAY;
   result = avcodec_open2(decoder->codec, codec, NULL);
   if (result < 0) {
-    fail_av(error, error_size, "Open TMOS FFmpeg H.264 VA-API decoder", result);
+    fail_av(error, error_size, "Open TMFORGE FFmpeg H.264 VA-API decoder", result);
     tms_ffmpeg_vaapi_decoder_close(decoder);
     return NULL;
   }
@@ -127,7 +127,7 @@ static int drain_frames(struct tms_ffmpeg_vaapi_decoder *decoder,
     if (frame->format != AV_PIX_FMT_VAAPI || !frame->hw_frames_ctx) {
       av_frame_unref(frame);
       set_error(error, error_size,
-                "TMOS H.264 decoder returned a frame outside VA-API memory");
+                "TMFORGE H.264 decoder returned a frame outside VA-API memory");
       av_frame_free(&frame);
       return -1;
     }

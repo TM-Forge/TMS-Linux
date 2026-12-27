@@ -384,7 +384,7 @@ static int init_filter_graph(struct media_pipeline *p, char *error, size_t size)
   const AVFilter *scale = avfilter_get_by_name("scale_vaapi");
   const AVFilter *sink = avfilter_get_by_name("buffersink");
   if (!buffer || !hwmap || !scale || !sink) {
-    set_error(error, size, "TMOS FFmpeg must provide buffer, hwmap, scale_vaapi and buffersink"); return -1;
+    set_error(error, size, "TMFORGE FFmpeg must provide buffer, hwmap, scale_vaapi and buffersink"); return -1;
   }
   char args[256];
   snprintf(args, sizeof(args), "video_size=%ux%u:pix_fmt=%d:time_base=1/%d:pixel_aspect=1/1:frame_rate=%d/1",
@@ -430,7 +430,7 @@ static int init_filter_graph(struct media_pipeline *p, char *error, size_t size)
 
 static int init_encoder_and_muxer(struct media_pipeline *p, char *error, size_t size) {
   const AVCodec *codec = avcodec_find_encoder_by_name("h264_vaapi");
-  if (!codec) { set_error(error, size, "TMOS FFmpeg does not include h264_vaapi"); return -1; }
+  if (!codec) { set_error(error, size, "TMFORGE FFmpeg does not include h264_vaapi"); return -1; }
   p->encoder = avcodec_alloc_context3(codec);
   if (!p->encoder) { set_error(error, size, "FFmpeg could not allocate H.264 encoder"); return -1; }
   p->encoder->width = OUTPUT_WIDTH; p->encoder->height = OUTPUT_HEIGHT;
@@ -449,7 +449,7 @@ static int init_encoder_and_muxer(struct media_pipeline *p, char *error, size_t 
   }
   AVDictionary *options = NULL; av_dict_set(&options, "rc_mode", "CBR", 0);
   int rc = avcodec_open2(p->encoder, codec, &options); av_dict_free(&options);
-  if (rc < 0) return fail_av(error, size, "Open TMOS h264_vaapi encoder", rc);
+  if (rc < 0) return fail_av(error, size, "Open TMFORGE h264_vaapi encoder", rc);
   rc = avformat_alloc_output_context2(&p->muxer, NULL, "matroska", "pipe:1");
   if (rc < 0 || !p->muxer) return fail_av(error, size, "Create H.264 packet container", rc < 0 ? rc : AVERROR(ENOMEM));
   p->stream = avformat_new_stream(p->muxer, NULL);
@@ -543,10 +543,10 @@ static int run_media(uint64_t display_id, int fps, bool preview_only) {
   if (!preview_only) {
     rc = av_hwdevice_ctx_create(&p.drm_device, AV_HWDEVICE_TYPE_DRM,
         tms_kms_gpu_compositor_render_node(compositor), NULL, 0);
-    if (rc < 0) { fail_av(error, sizeof(error), "Open GPU DRM node in TMOS FFmpeg", rc); goto done; }
+    if (rc < 0) { fail_av(error, sizeof(error), "Open GPU DRM node in TMFORGE FFmpeg", rc); goto done; }
     rc = av_hwdevice_ctx_create(&p.vaapi_device, AV_HWDEVICE_TYPE_VAAPI,
         tms_kms_gpu_compositor_render_node(compositor), NULL, 0);
-    if (rc < 0) { fail_av(error, sizeof(error), "Open matching GPU VA-API device in TMOS FFmpeg", rc); goto done; }
+    if (rc < 0) { fail_av(error, sizeof(error), "Open matching GPU VA-API device in TMFORGE FFmpeg", rc); goto done; }
     p.drm_frames = av_hwframe_ctx_alloc(p.drm_device);
     if (!p.drm_frames) { set_error(error, sizeof(error), "FFmpeg could not allocate DRM PRIME frames"); goto done; }
     AVHWFramesContext *drm = (AVHWFramesContext *)p.drm_frames->data;

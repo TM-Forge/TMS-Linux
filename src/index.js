@@ -161,7 +161,7 @@ async function main() {
     break;
   }
   if (!vaapiDevice) {
-    fail('No accessible AMD/Intel render node passed the TMOS FFmpeg encode/decode checks.',
+    fail('No accessible AMD/Intel render node passed the TMFORGE FFmpeg encode/decode checks.',
       `${rejectedDevices.map((item) => `  ${item}`).join('\n')}\n` +
       '  The selected display is matched to its own GPU render node by the DRM/KMS media engine.');
   }

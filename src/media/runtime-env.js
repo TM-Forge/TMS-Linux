@@ -1,11 +1,11 @@
 import path from 'node:path';
-import { tmosFfmpegEnv } from '../stream/ffmpeg.js';
+import { tmforgeFfmpegEnv } from '../stream/ffmpeg.js';
 
 // Preview and overlay must share the same per-user namespace for both screen
 // and Android. Never inherit arbitrary socket overrides from a launcher.
 export function mediaRuntimeEnv({ env = process.env, runtimeDir = env.XDG_RUNTIME_DIR,
   uid = process.getuid?.() } = {}) {
-  const result = { ...tmosFfmpegEnv(env), TMS_MEDIA_STATUS_FD: '3' };
+  const result = { ...tmforgeFfmpegEnv(env), TMS_MEDIA_STATUS_FD: '3' };
   delete result.TMS_KMS_PREVIEW_SOCKET;
   delete result.TMS_KMS_OVERLAY_SOCKET;
   if (typeof runtimeDir !== 'string' || !path.isAbsolute(runtimeDir) ||

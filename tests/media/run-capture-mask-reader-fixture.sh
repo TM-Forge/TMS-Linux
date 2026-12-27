@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # The media engine may only mask a rectangle measured on the display it is
 # capturing. This runs the real reader from tms-kms-media.c against scratch
-# mask files; it skips when the TMOS FFmpeg SDK is not materialized.
+# mask files; it skips when the TMFORGE FFmpeg SDK is not materialized.
 set -euo pipefail
 APP_ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
 REPO_ROOT="$(cd -- "$APP_ROOT/../.." && pwd)"
-SDK="${TMOS_FFMPEG_SDK_ROOT:-${TMOS_DATA_ROOT:-$REPO_ROOT/../TMOS-data}/sdk/fedora-${TMOS_FEDORA_RELEASE:-44}/ffmpeg/${TMOS_FFMPEG_TAG:-n9.0}}"
+SDK="${TMFORGE_FFMPEG_SDK_ROOT:-${TMFORGE_DATA_ROOT:-$REPO_ROOT/../tmforge-data}/sdk/fedora-${TMFORGE_FEDORA_RELEASE:-44}/ffmpeg/${TMFORGE_FFMPEG_TAG:-n9.0}}"
 if [[ ! -d "$SDK/usr/include/libavutil" ]]; then
-  # Preflight may run without an explicit tag; use any materialized TMOS SDK.
+  # Preflight may run without an explicit tag; use any materialized TMFORGE SDK.
   sdk_root="${SDK%/ffmpeg/*}/ffmpeg"
   candidate=$(find "$sdk_root" -mindepth 2 -maxdepth 2 -type f -name VERSION 2>/dev/null | sort | tail -n1 || true)
   if [[ -n $candidate ]]; then

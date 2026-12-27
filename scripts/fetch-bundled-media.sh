@@ -6,11 +6,11 @@ set -euo pipefail
 
 OUT="${1:?usage: fetch-bundled-media.sh OUTPUT_RUNTIME_DIR [FFMPEG_BUILD_CONF] [MESA_BUILD_CONF]}"
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-WORK="${RUNNER_TEMP:-/tmp}/tmos-media-fetch"
+WORK="${RUNNER_TEMP:-/tmp}/tmforge-media-fetch"
 
 die() { printf 'fetch-bundled-media: %s\n' "$*" >&2; exit 1; }
 rm -rf -- "$WORK"
-mkdir -p "$WORK/ffmpeg" "$WORK/mesa" "$WORK/libva/lib64" "$WORK/libva/share/tmos"
+mkdir -p "$WORK/ffmpeg" "$WORK/mesa" "$WORK/libva/lib64" "$WORK/libva/share/tmforge"
 
 FFMPEG_CONFIG="${2:-}"
 MESA_CONFIG="${3:-}"
@@ -53,7 +53,11 @@ tar -xzf "$WORK/mesa.tar.gz" -C "$WORK/mesa" --strip-components=1
 runtime_ffmpeg_tag="$(sed -nE 's/^FFmpeg tag: (.+)$/\1/p' "$WORK/ffmpeg/sdk/VERSION" | head -n1)"
 [[ "$runtime_ffmpeg_tag" == "$FFMPEG_TAG" ]] ||
   die "FFmpeg-Build config expects FFmpeg $FFMPEG_TAG, but release asset contains ${runtime_ffmpeg_tag:-unknown}"
-runtime_libva="$(sed -nE 's/.*"version"[[:space:]]*:[[:space:]]*"([^"]+)".*/\1/p' "$WORK/ffmpeg/libva/share/tmos/libva-build-manifest.json" | head -n1)"
+libva_manifests=("$WORK"/ffmpeg/libva/share/*/libva-build-manifest.json)
+[[ -f "${libva_manifests[0]}" ]] ||
+  die "FFmpeg-Build asset is missing libva-build-manifest.json"
+LIBVA_MANIFEST="${libva_manifests[0]}"
+runtime_libva="$(sed -nE 's/.*"version"[[:space:]]*:[[:space:]]*"([^"]+)".*/\1/p' "$LIBVA_MANIFEST" | head -n1)"
 [[ "$runtime_libva" == "$LIBVA_VERSION" ]] ||
   die "FFmpeg-Build config expects libva $LIBVA_VERSION, but release asset contains ${runtime_libva:-unknown}"
 MESA_TAG_VALUE="$(sed -nE 's/^tag=([^[:space:]]+)$/\1/p' "$WORK/mesa/configuration.txt" | head -n1)"
@@ -61,7 +65,7 @@ MESA_TAG_VALUE="$(sed -nE 's/^tag=([^[:space:]]+)$/\1/p' "$WORK/mesa/configurati
   die "Mesa-Build config expects $MESA_TAG, but release asset contains ${MESA_TAG_VALUE:-unknown}"
 
 cp -a "$WORK/ffmpeg/libva/lib64/." "$WORK/libva/lib64/"
-cp -a "$WORK/ffmpeg/libva/share/tmos/." "$WORK/libva/share/tmos/"
+cp -a "$LIBVA_MANIFEST" "$WORK/libva/share/tmforge/libva-build-manifest.json"
 cp -a "$WORK/mesa/libdrm/lib64/." "$WORK/libva/lib64/"
 # pkg-config emits -lva/-lva-drm; make the unversioned development symlinks
 # point at the bundled 2.24 libraries so linking on older hosts does not fall
@@ -69,9 +73,9 @@ cp -a "$WORK/mesa/libdrm/lib64/." "$WORK/libva/lib64/"
 ln -sfn libva.so.2 "$WORK/libva/lib64/libva.so"
 ln -sfn libva-drm.so.2 "$WORK/libva/lib64/libva-drm.so"
 
-export TMOS_FFMPEG_SDK_ROOT="$WORK/ffmpeg/sdk"
-export TMOS_FFMPEG_BIN_DIR="$WORK/ffmpeg/bin"
-export TMOS_MESA_STAGE="$WORK/mesa/usr"
-export TMOS_MESA_TAG="$MESA_TAG_VALUE"
-export TMOS_LIBVA_LIB_DIR="$WORK/libva/lib64"
+export TMFORGE_FFMPEG_SDK_ROOT="$WORK/ffmpeg/sdk"
+export TMFORGE_FFMPEG_BIN_DIR="$WORK/ffmpeg/bin"
+export TMFORGE_MESA_STAGE="$WORK/mesa/usr"
+export TMFORGE_MESA_TAG="$MESA_TAG_VALUE"
+export TMFORGE_LIBVA_LIB_DIR="$WORK/libva/lib64"
 "$SCRIPT_DIR/stage-bundled-media.sh" "$OUT"

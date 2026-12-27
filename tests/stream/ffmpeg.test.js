@@ -21,7 +21,7 @@ import {
   pickEncoder,
   findFfmpeg,
   bundledRuntimeRoot,
-  tmosFfmpegEnv,
+  tmforgeFfmpegEnv,
 } from '../../src/stream/ffmpeg.js';
 
 const ENCODERS_OUTPUT = `Encoders:
@@ -69,7 +69,7 @@ test('runtime decoder probe reads only the packaged FFmpeg decoder list', async 
   });
   assert.deepEqual(invocation[0], '/usr/bin/ffmpeg');
   assert.deepEqual(invocation[1], ['-hide_banner', '-decoders']);
-  const expectedEnv = tmosFfmpegEnv();
+  const expectedEnv = tmforgeFfmpegEnv();
   assert.equal(invocation[2].env.LD_LIBRARY_PATH, expectedEnv.LD_LIBRARY_PATH);
   assert.ok(expectedEnv.LD_LIBRARY_PATH.startsWith(`${bundledRuntimeRoot()}/ffmpeg/lib:${bundledRuntimeRoot()}/mesa/lib64:`));
   assert.equal(expectedEnv.LIBVA_DRIVER_NAME, 'radeonsi');
@@ -95,15 +95,15 @@ test('runtime always selects the bundled FFmpeg path and ignores user overrides'
       readManifest: () => `FFmpeg: FFmpeg/FFmpeg n8.1.3 (${commit})\n`,
       runner: async (file, args, options) => {
         calls.push({ file, args, options });
-        return { stdout: 'ffmpeg version n8.1.3 Copyright (TMOS)\n' };
+        return { stdout: 'ffmpeg version n8.1.3 Copyright (TMFORGE)\n' };
       },
     });
     assert.equal(calls.length, 1);
     assert.equal(calls[0].file, target);
     assert.deepEqual(calls[0].args, ['-version']);
-    assert.equal(calls[0].options.env.LD_LIBRARY_PATH, tmosFfmpegEnv(env).LD_LIBRARY_PATH);
+    assert.equal(calls[0].options.env.LD_LIBRARY_PATH, tmforgeFfmpegEnv(env).LD_LIBRARY_PATH);
     assert.deepEqual(found, {
-      path: target, version: 'ffmpeg version n8.1.3 Copyright (TMOS)',
+      path: target, version: 'ffmpeg version n8.1.3 Copyright (TMFORGE)',
       buildTag: 'n8.1.3', buildCommit: commit, bundled: true, runtimeRoot: root,
     });
     assert.equal(await findFfmpeg({
@@ -302,7 +302,7 @@ test('native VA-API decoder probe checks the media engine and selected render no
   assert.equal(ok, true);
   assert.equal(invocation[0], '/bundle/tools/tms-kms-media');
   assert.deepEqual(invocation[1], ['--probe-h264-vaapi', '/dev/dri/renderD129']);
-  assert.equal(invocation[2].env.LD_LIBRARY_PATH, tmosFfmpegEnv(process.env, '/dev/dri/renderD129').LD_LIBRARY_PATH);
+  assert.equal(invocation[2].env.LD_LIBRARY_PATH, tmforgeFfmpegEnv(process.env, '/dev/dri/renderD129').LD_LIBRARY_PATH);
   assert.equal(await probeVaapiDecoder('/bundle/tools/tms-kms-media', { device: 'relative-node', runner: async () => { throw Error('must not run'); } }), false);
 });
 

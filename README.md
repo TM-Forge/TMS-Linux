@@ -35,7 +35,7 @@ TMFORGE_CLI_INSTALL=1 ./install.sh   # โหมด CLI/headless (ติดต�
 
 `install.sh` ติดตั้ง desktop entry ไว้ที่ `~/.local/share/applications/tms.desktop` (พร้อมไอคอนใน `~/.local/share/icons/hicolor/scalable/apps/tms.svg`) โดยชี้ `Exec` มาที่ตำแหน่งที่ติดตั้งจริง ทำให้ค้นหาเจอในเมนูแอป (Super)
 
-`install.sh` ติดตั้ง/อัปเดต Node.js ล่าสุดผ่าน `dnf install -y nodejs` และติดตั้ง/อัปเดต DRM/KMS broker (`tmos-tms-kms-broker.service`), polkit action `com.tmos.tms.capture-screen` และไบนารี `tms-kms-broker` ไว้ในระบบ (ต้องยืนยันสิทธิ์ผู้ดูแลระบบ) เพื่อให้จับภาพหน้าจอผ่าน DRM/KMS ได้ ถ้าต้องการติดตั้งเฉพาะ broker ให้รัน `sudo ~/TM-Forge/TMS/install-kms-broker.sh ~/TM-Forge/TMS` (หรือข้ามด้วย `TMS_SKIP_BROKER_SETUP=1`)
+`install.sh` ติดตั้ง/อัปเดต Node.js ล่าสุดผ่าน `dnf install -y nodejs` และติดตั้ง/อัปเดต DRM/KMS broker (`tmforge-tms-kms-broker.service`), polkit action `com.tmforge.tms.capture-screen` และไบนารี `tms-kms-broker` ไว้ในระบบ (ต้องยืนยันสิทธิ์ผู้ดูแลระบบ) เพื่อให้จับภาพหน้าจอผ่าน DRM/KMS ได้ ถ้าต้องการติดตั้งเฉพาะ broker ให้รัน `sudo ~/TM-Forge/TMS/install-kms-broker.sh ~/TM-Forge/TMS` (หรือข้ามด้วย `TMS_SKIP_BROKER_SETUP=1`)
 
 แอปมาพร้อม scrcpy ตาม `SCRCPY_VERSION` ใน `build-settings.conf` (ปัจจุบัน `5.2`) ใน `tools/scrcpy/` ของ bundle และจะค้นหา scrcpy จาก path ใหม่ `~/TM-Forge/TMS/tools/scrcpy` หรือใช้ `TMS_SCRCPY_ROOT` ถ้ากำหนดเอง
 

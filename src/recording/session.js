@@ -12,7 +12,7 @@ import path from 'node:path';
 import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
 import { NotFoundError, StreamError, ValidationError } from '../core/errors.js';
-import { bundledFfmpegPath, bundledFfprobePath, tmosFfmpegEnv } from '../stream/ffmpeg.js';
+import { bundledFfmpegPath, bundledFfprobePath, tmforgeFfmpegEnv } from '../stream/ffmpeg.js';
 import {
   RECORDING_FPS,
   RECORDING_HEIGHT,
@@ -382,7 +382,7 @@ export function createRecordingManager({
     try {
       const child = spawnFn(ffmpegPath, buildRecorderArgs(tempPath, { audio }), {
         stdio: ['pipe', 'ignore', 'pipe', 'pipe'],
-        env: tmosFfmpegEnv(),
+        env: tmforgeFfmpegEnv(),
       });
       current.child = child;
       child.stderr?.setEncoding?.('utf8');

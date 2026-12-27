@@ -2,10 +2,10 @@
 # Owner: Time And Time Studio
 # Stage the TMS-private FFmpeg + AMD-only Mesa runtime inside the app bundle.
 #
-# The TMOS build system already produces the pinned media stack (FFmpeg n9.1,
+# The TMFORGE build system already produces the pinned media stack (FFmpeg n9.1,
 # libva 2.24.1, Mesa 26.3.2 AMD only). TMS embeds those built payloads so the
 # app no longer depends on /usr/bin/ffmpeg or the system Mesa/VA-API drivers.
-# Set TMOS_FFMPEG_SDK_ROOT / TMOS_MESA_STAGE / TMOS_LIBVA_LIB_DIR to point at
+# Set TMFORGE_FFMPEG_SDK_ROOT / TMFORGE_MESA_STAGE / TMFORGE_LIBVA_LIB_DIR to point at
 # freshly rebuilt payloads when using the old build scripts.
 set -euo pipefail
 
@@ -17,28 +17,28 @@ die() { printf 'stage-bundled-media: %s\n' "$*" >&2; exit 1; }
 choose_data_root() {
   local candidate
   local candidates=()
-  [[ -n ${TMOS_DATA_ROOT:-} ]] && candidates+=("$TMOS_DATA_ROOT")
-  if [[ -n ${TMOS_CACHE_ROOT:-} ]]; then
-    candidates+=("$(cd -- "${TMOS_CACHE_ROOT%/}/.." 2>/dev/null && pwd || true)")
+  [[ -n ${TMFORGE_DATA_ROOT:-} ]] && candidates+=("$TMFORGE_DATA_ROOT")
+  if [[ -n ${TMFORGE_CACHE_ROOT:-} ]]; then
+    candidates+=("$(cd -- "${TMFORGE_CACHE_ROOT%/}/.." 2>/dev/null && pwd || true)")
   fi
-  candidates+=("$REPO_ROOT/../TMOS-data" "$REPO_ROOT/../../TMOS-data")
+  candidates+=("$REPO_ROOT/../tmforge-data" "$REPO_ROOT/../../tmforge-data")
   for candidate in "${candidates[@]}"; do
     [[ -n $candidate && -d $candidate ]] || continue
-    [[ -d "$candidate/sdk" || -d "$candidate/work/mesa" || -d "$candidate/work/TMOS" || -d "$candidate/output/TMOS" ]] || continue
+    [[ -d "$candidate/sdk" || -d "$candidate/work/mesa" || -d "$candidate/work/tmforge" || -d "$candidate/output/tmforge" ]] || continue
     printf '%s\n' "$candidate"
     return 0
   done
   return 1
 }
 DATA_ROOT="$(choose_data_root || true)"
-if [[ -z $DATA_ROOT && -z ${TMOS_FFMPEG_SDK_ROOT:-} && -z ${TMOS_MESA_STAGE:-} && -z ${TMOS_LIBVA_LIB_DIR:-} && -z ${TMOS_FFMPEG_BIN_DIR:-} ]]; then
-  die 'TMOS-data root not found (needed for the old FFmpeg/Mesa build payloads)'
+if [[ -z $DATA_ROOT && -z ${TMFORGE_FFMPEG_SDK_ROOT:-} && -z ${TMFORGE_MESA_STAGE:-} && -z ${TMFORGE_LIBVA_LIB_DIR:-} && -z ${TMFORGE_FFMPEG_BIN_DIR:-} ]]; then
+  die 'tmforge-data root not found (needed for the old FFmpeg/Mesa build payloads)'
 fi
 
 release_candidates() {
   local r
-  if [[ -n ${TMOS_FEDORA_RELEASE:-} ]]; then
-    printf '%s\n' "$TMOS_FEDORA_RELEASE"
+  if [[ -n ${TMFORGE_FEDORA_RELEASE:-} ]]; then
+    printf '%s\n' "$TMFORGE_FEDORA_RELEASE"
   fi
   for r in 44 45 46; do printf '%s\n' "$r"; done
   if command -v rpm >/dev/null 2>&1; then
@@ -50,10 +50,10 @@ release_candidates() {
 find_ffmpeg_sdk() {
   local rel tag candidate
   local tags=()
-  [[ -n ${TMOS_FFMPEG_TAG:-} ]] && tags+=("$TMOS_FFMPEG_TAG")
+  [[ -n ${TMFORGE_FFMPEG_TAG:-} ]] && tags+=("$TMFORGE_FFMPEG_TAG")
   tags+=(n9.1 n9.0 n8.1.3)
-  if [[ -n ${TMOS_FFMPEG_SDK_ROOT:-} && -s "$TMOS_FFMPEG_SDK_ROOT/VERSION" ]]; then
-    printf '%s\n' "$TMOS_FFMPEG_SDK_ROOT"
+  if [[ -n ${TMFORGE_FFMPEG_SDK_ROOT:-} && -s "$TMFORGE_FFMPEG_SDK_ROOT/VERSION" ]]; then
+    printf '%s\n' "$TMFORGE_FFMPEG_SDK_ROOT"
     return 0
   fi
   while IFS= read -r rel; do
@@ -81,8 +81,8 @@ FFMPEG_COMMIT="$(sed -nE 's/^FFmpeg commit: ([0-9a-f]{40})$/\1/p' "$SDK/VERSION"
 
 find_libva_dir() {
   local rel candidate
-  if [[ -n ${TMOS_LIBVA_LIB_DIR:-} && -d $TMOS_LIBVA_LIB_DIR ]]; then
-    printf '%s\n' "$TMOS_LIBVA_LIB_DIR"
+  if [[ -n ${TMFORGE_LIBVA_LIB_DIR:-} && -d $TMFORGE_LIBVA_LIB_DIR ]]; then
+    printf '%s\n' "$TMFORGE_LIBVA_LIB_DIR"
     return 0
   fi
   while IFS= read -r rel; do
@@ -98,7 +98,7 @@ find_libva_dir() {
       fi
     done
   done < <(release_candidates | awk '!seen[$0]++')
-  for candidate in "$DATA_ROOT"/work/TMOS/fedora-*/libva/*/stage/usr/lib64 "$DATA_ROOT"/work/TMOS/fedora-*/libva/*/payload/usr/lib64; do
+  for candidate in "$DATA_ROOT"/work/tmforge/fedora-*/libva/*/stage/usr/lib64 "$DATA_ROOT"/work/tmforge/fedora-*/libva/*/payload/usr/lib64; do
     [[ -e "$candidate/libva.so.2" && -e "$candidate/libva-drm.so.2" ]] || continue
     printf '%s\n' "$candidate"
     return 0
@@ -108,14 +108,14 @@ find_libva_dir() {
 
 find_ffmpeg_bins() {
   local rel candidate
-  if [[ -n ${TMOS_FFMPEG_BIN_DIR:-} && -x "$TMOS_FFMPEG_BIN_DIR/ffmpeg" ]]; then
-    printf '%s\n' "$TMOS_FFMPEG_BIN_DIR"
+  if [[ -n ${TMFORGE_FFMPEG_BIN_DIR:-} && -x "$TMFORGE_FFMPEG_BIN_DIR/ffmpeg" ]]; then
+    printf '%s\n' "$TMFORGE_FFMPEG_BIN_DIR"
     return 0
   fi
   while IFS= read -r rel; do
     for candidate in \
-      "$DATA_ROOT/work/TMOS/fedora-$rel/ffmpeg/$FFMPEG_TAG/payload/usr/bin" \
-      "$DATA_ROOT/work/TMOS/amd-media/payload/usr/bin"; do
+      "$DATA_ROOT/work/tmforge/fedora-$rel/ffmpeg/$FFMPEG_TAG/payload/usr/bin" \
+      "$DATA_ROOT/work/tmforge/amd-media/payload/usr/bin"; do
       [[ -x "$candidate/ffmpeg" ]] || continue
       if "$candidate/ffmpeg" -hide_banner -version 2>/dev/null | head -n1 | grep -q "version $FFMPEG_TAG"; then
         printf '%s\n' "$candidate"
@@ -128,8 +128,8 @@ find_ffmpeg_bins() {
 
 find_mesa_stage() {
   local rel candidate
-  if [[ -n ${TMOS_MESA_STAGE:-} && -d $TMOS_MESA_STAGE ]]; then
-    printf '%s\n' "$TMOS_MESA_STAGE"
+  if [[ -n ${TMFORGE_MESA_STAGE:-} && -d $TMFORGE_MESA_STAGE ]]; then
+    printf '%s\n' "$TMFORGE_MESA_STAGE"
     return 0
   fi
   while IFS= read -r rel; do
@@ -194,11 +194,11 @@ if [[ -n $LIBVA_DIR ]]; then
     cp -a -- "$library" "$OUT/ffmpeg/lib/"
   done
   for manifest in \
-    "${LIBVA_DIR%/lib64}/share/tmos/libva-build-manifest.json" \
-    "$DATA_ROOT/sdk/fedora-44/libva/2.24.1/usr/share/tmos/libva-build-manifest.json" \
-    "$DATA_ROOT/sdk/fedora-44/libva/2.23.0/usr/share/tmos/libva-build-manifest.json" \
-    "$DATA_ROOT/sdk/libva/2.24.1/usr/share/tmos/libva-build-manifest.json" \
-    "$DATA_ROOT/sdk/libva/2.23.0/usr/share/tmos/libva-build-manifest.json"; do
+    "${LIBVA_DIR%/lib64}/share/tmforge/libva-build-manifest.json" \
+    "$DATA_ROOT/sdk/fedora-44/libva/2.24.1/usr/share/tmforge/libva-build-manifest.json" \
+    "$DATA_ROOT/sdk/fedora-44/libva/2.23.0/usr/share/tmforge/libva-build-manifest.json" \
+    "$DATA_ROOT/sdk/libva/2.24.1/usr/share/tmforge/libva-build-manifest.json" \
+    "$DATA_ROOT/sdk/libva/2.23.0/usr/share/tmforge/libva-build-manifest.json"; do
     if [[ -s $manifest ]]; then
       cp -- "$manifest" "$OUT/ffmpeg/libva-build-manifest.json"
       LIBVA_VERSION="$(sed -nE 's/.*"version"[[:space:]]*:[[:space:]]*"([^"]+)".*/\1/p' "$manifest" | head -n1)"
@@ -209,13 +209,13 @@ if [[ -n $LIBVA_DIR ]]; then
 else
   LIBVA_TMP="$(mktemp -d "${TMPDIR:-/tmp}/tms-libva-rpm.XXXXXX")"
   TEMP_DIRS+=("$LIBVA_TMP")
-  if extract_rpm "$DATA_ROOT/output/TMOS/packages/tmos-libva.rpm" "$LIBVA_TMP"; then
+  if extract_rpm "$DATA_ROOT/output/tmforge/packages/tmforge-libva.rpm" "$LIBVA_TMP"; then
     for library in "$LIBVA_TMP"/usr/lib64/libva.so* "$LIBVA_TMP"/usr/lib64/libva-drm.so*; do
       [[ -e $library || -L $library ]] || continue
       cp -a -- "$library" "$OUT/ffmpeg/lib/"
     done
-    [[ -s "$LIBVA_TMP/usr/share/tmos/libva-build-manifest.json" ]] &&
-      cp -- "$LIBVA_TMP/usr/share/tmos/libva-build-manifest.json" "$OUT/ffmpeg/libva-build-manifest.json"
+    [[ -s "$LIBVA_TMP/usr/share/tmforge/libva-build-manifest.json" ]] &&
+      cp -- "$LIBVA_TMP/usr/share/tmforge/libva-build-manifest.json" "$OUT/ffmpeg/libva-build-manifest.json"
   fi
 fi
 [[ -e "$OUT/ffmpeg/lib/libva.so.2" && -e "$OUT/ffmpeg/lib/libva-drm.so.2" ]] ||
@@ -227,7 +227,7 @@ BIN_TEMP=""
 if [[ -z $FFMPEG_BIN_DIR ]]; then
   BIN_TEMP="$(mktemp -d "${TMPDIR:-/tmp}/tms-ffmpeg-rpm.XXXXXX")"
   TEMP_DIRS+=("$BIN_TEMP")
-  if extract_rpm "$DATA_ROOT/output/TMOS/packages/tmos-ffmpeg.rpm" "$BIN_TEMP"; then
+  if extract_rpm "$DATA_ROOT/output/tmforge/packages/tmforge-ffmpeg.rpm" "$BIN_TEMP"; then
     FFMPEG_BIN_DIR="$BIN_TEMP/usr/bin"
   fi
 fi
@@ -237,9 +237,9 @@ for tool in ffmpeg ffprobe ffplay; do
   [[ -x "$FFMPEG_BIN_DIR/$tool" ]] || die "FFmpeg tool is missing: $tool"
   cp -a -- "$FFMPEG_BIN_DIR/$tool" "$OUT/ffmpeg/libexec/$tool"
 done
-if [[ -n $BIN_TEMP && -d "$BIN_TEMP/usr/share/licenses/tmos-ffmpeg" ]]; then
+if [[ -n $BIN_TEMP && -d "$BIN_TEMP/usr/share/licenses/tmforge-ffmpeg" ]]; then
   mkdir -p "$OUT/ffmpeg/licenses"
-  cp -a -- "$BIN_TEMP/usr/share/licenses/tmos-ffmpeg/." "$OUT/ffmpeg/licenses/"
+  cp -a -- "$BIN_TEMP/usr/share/licenses/tmforge-ffmpeg/." "$OUT/ffmpeg/licenses/"
 fi
 for tool in ffmpeg ffprobe ffplay; do
   cat >"$OUT/ffmpeg/bin/$tool" <<'WRAPPER'
@@ -263,9 +263,9 @@ WRAPPER
 done
 chmod 0755 "$OUT/ffmpeg/libexec/"*
 if [[ -n $BIN_TEMP ]]; then
-  cp -a -- "$BIN_TEMP/usr/share/tmos/media-stack-versions.txt" "$OUT/ffmpeg/media-stack-versions.txt" 2>/dev/null || true
-  cp -a -- "$BIN_TEMP/usr/share/tmos/ffmpeg-build-fingerprint.txt" "$OUT/ffmpeg/ffmpeg-build-fingerprint.txt" 2>/dev/null || true
-  cp -a -- "$BIN_TEMP/usr/share/tmos/ffmpeg-build-fingerprint.sha256" "$OUT/ffmpeg/ffmpeg-build-fingerprint.sha256" 2>/dev/null || true
+  cp -a -- "$BIN_TEMP/usr/share/tmforge/media-stack-versions.txt" "$OUT/ffmpeg/media-stack-versions.txt" 2>/dev/null || true
+  cp -a -- "$BIN_TEMP/usr/share/tmforge/ffmpeg-build-fingerprint.txt" "$OUT/ffmpeg/ffmpeg-build-fingerprint.txt" 2>/dev/null || true
+  cp -a -- "$BIN_TEMP/usr/share/tmforge/ffmpeg-build-fingerprint.sha256" "$OUT/ffmpeg/ffmpeg-build-fingerprint.sha256" 2>/dev/null || true
 fi
 {
   printf 'FFmpeg: FFmpeg/FFmpeg %s (%s)\n' "$FFMPEG_TAG" "$FFMPEG_COMMIT"
@@ -290,11 +290,11 @@ check_bundled_tool ffplay
 # --- AMD-only Mesa (radeonsi VA-API + RADV Vulkan + EGL/GBM) ------------------
 MESA_USR="$(find_mesa_stage || true)"
 MESA_TMP=""
-MESA_TAG="${TMOS_MESA_TAG:-}"
+MESA_TAG="${TMFORGE_MESA_TAG:-}"
 if [[ -z $MESA_USR ]]; then
   MESA_TMP="$(mktemp -d "${TMPDIR:-/tmp}/tms-mesa-rpm.XXXXXX")"
   TEMP_DIRS+=("$MESA_TMP")
-  mesa_rpm="$(find "$DATA_ROOT/work/TMOS/amd-mesa-rpm/RPMS" "$DATA_ROOT/output/TMOS/packages" -name 'tmos-amd-mesa-*.rpm' -type f 2>/dev/null | head -n1 || true)"
+  mesa_rpm="$(find "$DATA_ROOT/work/tmforge/amd-mesa-rpm/RPMS" "$DATA_ROOT/output/tmforge/packages" -name 'tmforge-amd-mesa-*.rpm' -type f 2>/dev/null | head -n1 || true)"
   if [[ -n $mesa_rpm ]] && extract_rpm "$mesa_rpm" "$MESA_TMP"; then
     MESA_USR="$MESA_TMP/usr"
   fi

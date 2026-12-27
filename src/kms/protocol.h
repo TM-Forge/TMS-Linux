@@ -6,7 +6,7 @@
 #define TMS_KMS_MAGIC "TMSK"
 #define TMS_KMS_VERSION 1u
 #ifndef TMS_KMS_SOCKET
-#define TMS_KMS_SOCKET "/run/tmos/tms-kms-broker.sock"
+#define TMS_KMS_SOCKET "/run/tmforge/tms-kms-broker.sock"
 #endif
 #define TMS_KMS_MAX_DISPLAYS 32u
 #define TMS_KMS_MAX_PLANES 8u

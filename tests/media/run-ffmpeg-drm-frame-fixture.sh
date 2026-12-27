@@ -3,15 +3,15 @@ set -euo pipefail
 
 APP_ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
 REPO_ROOT="$(cd -- "$APP_ROOT/../.." && pwd)"
-TMOS_DATA="${TMOS_DATA_ROOT:-$REPO_ROOT/../TMOS-data}"
-SDK="$TMOS_DATA/sdk/amd-media/ffmpeg"
+TMFORGE_DATA="${TMFORGE_DATA_ROOT:-$REPO_ROOT/../tmforge-data}"
+SDK="$TMFORGE_DATA/sdk/amd-media/ffmpeg"
 TEMP_SDK=""
 tmp=""
 trap '[[ -z "$tmp" ]] || rm -f "$tmp"; [[ -z "$TEMP_SDK" ]] || rm -rf "$TEMP_SDK"' EXIT
 if [[ ! -d "$SDK/usr/include/libavutil" || ! -e "$SDK/usr/lib64/libavutil.so" ]]; then
-  CACHE="${TMOS_CACHE_ROOT:-$TMOS_DATA/cache}/ffmpeg"
+  CACHE="${TMFORGE_CACHE_ROOT:-$TMFORGE_DATA/cache}/ffmpeg"
   [[ -x "$CACHE/ffmpeg" && -d "$CACHE/.git" ]] || {
-    printf 'FFmpeg fixture: SDK is missing at %s and no TMOS FFmpeg cache exists at %s\n' "$SDK" "$CACHE" >&2
+    printf 'FFmpeg fixture: SDK is missing at %s and no TMFORGE FFmpeg cache exists at %s\n' "$SDK" "$CACHE" >&2
     exit 2
   }
   tag="$(git -C "$CACHE" describe --tags --exact-match HEAD 2>/dev/null || true)"

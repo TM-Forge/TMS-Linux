@@ -1,7 +1,7 @@
 // TMS — Time Mini Stream
 //
 // HTTP carries controls/status only. The native engine composites GPU frames
-// for the below-editor preview bridge and TMOS FFmpeg publishing.
+// for the below-editor preview bridge and TMFORGE FFmpeg publishing.
 
 import { initDropdowns } from './custom-select.js';
 import { AndroidScene } from './android-scene.js';

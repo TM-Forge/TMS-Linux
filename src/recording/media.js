@@ -7,7 +7,7 @@
 // (system output + optional microphone) on fd 3, exactly like the RTMP path.
 
 import { StreamError } from '../core/errors.js';
-import { tmosFfmpegEnv } from '../stream/ffmpeg.js';
+import { tmforgeFfmpegEnv } from '../stream/ffmpeg.js';
 
 export const RECORDING_WIDTH = 1920;
 export const RECORDING_HEIGHT = 1080;
@@ -129,7 +129,7 @@ export async function remuxRecording(ffmpegPath, input, output, execFileFn) {
   await execFileFn(ffmpegPath, buildRemuxArgs(input, output), {
     timeout: 120_000,
     maxBuffer: 4 * 1024 * 1024,
-    env: tmosFfmpegEnv(),
+    env: tmforgeFfmpegEnv(),
     windowsHide: true,
   });
 }
@@ -138,7 +138,7 @@ export async function transcodeRecording(ffmpegPath, input, output, device, exec
   await execFileFn(ffmpegPath, buildTranscodeArgs(input, output, device), {
     timeout: 30 * 60 * 1000,
     maxBuffer: 8 * 1024 * 1024,
-    env: tmosFfmpegEnv(),
+    env: tmforgeFfmpegEnv(),
     windowsHide: true,
   });
 }

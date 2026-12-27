@@ -5,7 +5,7 @@
 <policyconfig>
   <vendor>TM-Forge</vendor>
   <vendor_url>https://github.com/TM-Forge/TMS-Linux</vendor_url>
-  <action id="com.tmos.tms.capture-screen">
+  <action id="com.tmforge.tms.capture-screen">
     <description>Capture the screen with TMS DRM/KMS</description>
     <message>Authentication is required to capture the screen with TMS</message>
     <icon_name>video-display</icon_name>

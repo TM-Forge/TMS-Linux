@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mediaRuntimeEnv } from '../../src/media/runtime-env.js';
-import { bundledRuntimeRoot, tmosFfmpegEnv } from '../../src/stream/ffmpeg.js';
+import { bundledRuntimeRoot, tmforgeFfmpegEnv } from '../../src/stream/ffmpeg.js';
 
 test('screen and Android media use canonical preview and overlay sockets with a clean loader', () => {
   const env = mediaRuntimeEnv({ env: { LD_PRELOAD: '/bad', TMS_KMS_PREVIEW_SOCKET: '/bad/preview',
@@ -10,7 +10,7 @@ test('screen and Android media use canonical preview and overlay sockets with a 
   assert.equal(env.TMS_KMS_OVERLAY_SOCKET, '/run/user/1000/tms-kms-overlay-1000.sock');
   assert.equal(env.TMS_MEDIA_STATUS_FD, '3');
   const root = bundledRuntimeRoot();
-  assert.equal(env.LD_LIBRARY_PATH, tmosFfmpegEnv({}).LD_LIBRARY_PATH);
+  assert.equal(env.LD_LIBRARY_PATH, tmforgeFfmpegEnv({}).LD_LIBRARY_PATH);
   assert.ok(env.LD_LIBRARY_PATH.startsWith(`${root}/ffmpeg/lib:${root}/mesa/lib64:`));
   assert.equal(env.LIBVA_DRIVER_NAME, 'radeonsi');
   assert.equal(env.LIBVA_DRIVERS_PATH, `${root}/mesa/lib64/dri`);

@@ -8,15 +8,15 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$ROOT/scripts/build-settings.sh"
 REPO_ROOT="$(cd -- "$ROOT/../.." && pwd)"
 [[ -d "$REPO_ROOT/App/TMA" ]] || REPO_ROOT="$ROOT"
-TMOS_SCRIPTS="$ROOT/scripts"
-[[ -f "$TMOS_SCRIPTS/tma_ui.sh" ]] || TMOS_SCRIPTS="$REPO_ROOT/App/TMA/scripts"
-source "$TMOS_SCRIPTS/tma_ui.sh"
-APP_OUTPUT_DIR="$(tmos_app_output_dir "$ROOT")"
+TMFORGE_SCRIPTS="$ROOT/scripts"
+[[ -f "$TMFORGE_SCRIPTS/tma_ui.sh" ]] || TMFORGE_SCRIPTS="$REPO_ROOT/App/TMA/scripts"
+source "$TMFORGE_SCRIPTS/tma_ui.sh"
+APP_OUTPUT_DIR="$(tmforge_app_output_dir "$ROOT")"
 tma_ui_bootstrap 'TMS PACK' "$REPO_ROOT" "$ROOT/pack.log" "$0" "$@"
 tma_ui_begin 'TMS PACK'
 tma_plan_singleton "action-${BASHPID}-pack" 'TMS PACK'
 # All TMG/TML/TMS apps share the single TMA runtime staged by App/TMA/build.sh.
-source "$TMOS_SCRIPTS/tma_shared.sh"
+source "$TMFORGE_SCRIPTS/tma_shared.sh"
 die() { printf 'error: %s\n' "$*" >&2; exit 1; }
 tma_shared_ensure "$REPO_ROOT" >/dev/null || \
   die "shared TMA runtime is unavailable — publish a TMA-Linux release first"
@@ -50,7 +50,7 @@ cp -a "$RUNTIME_TMP/ffmpeg/include/." "$SDK_TMP/usr/include/"
 cp -a "$RUNTIME_TMP/ffmpeg/pkgconfig/." "$SDK_TMP/usr/lib64/pkgconfig/"
 cp -a "$RUNTIME_TMP"/ffmpeg/lib/*.so* "$SDK_TMP/usr/lib64/"
 cp -a "$RUNTIME_TMP/ffmpeg/VERSION" "$SDK_TMP/VERSION"
-export TMOS_FFMPEG_SDK_ROOT="$SDK_TMP"
+export TMFORGE_FFMPEG_SDK_ROOT="$SDK_TMP"
 cc -std=c17 -O2 -Wall -Wextra -Werror "$ROOT/src/kms/client.c" "$ROOT/src/kms/tms-kms-client.c" -o "$CLIENT_TMP"
 cc -std=c17 -O2 -Wall -Wextra -Werror \
   $(pkg-config --cflags egl glesv2 libdrm vulkan gbm) "$ROOT/src/kms/client.c" \
@@ -92,7 +92,7 @@ cp -a "$RUNTIME_TMP/." "$OUT/runtime/"
 
 # TMS server, interface, TikTok gateway and metadata. The Android scene uses
 # the scrcpy tools bundled under tools/scrcpy.
-SCRCPY_WORK_ROOT="${TMOS_APP_WORK_ROOT:-$ROOT/.tmos-cache}"
+SCRCPY_WORK_ROOT="${TMFORGE_APP_WORK_ROOT:-$ROOT/.tmforge-cache}"
 SCRCPY_STAGE="$SCRCPY_WORK_ROOT/TMS/scrcpy"
 node "$ROOT/scripts/update-scrcpy-for-image.mjs"
 for required in adb scrcpy scrcpy-server; do
@@ -110,7 +110,7 @@ cp "$ROOT/scripts/check-ffmpeg-runtime.sh" "$OUT/check-ffmpeg-runtime.sh"
 cp "$ROOT/scripts/check-native-bridge.sh" "$OUT/check-native-bridge.sh"
 cp "$ROOT/TMS.desktop" "$OUT/TMS.desktop"
 cp "$ROOT/web/favicon.svg" "$OUT/favicon.svg"
-cp "$TMOS_SCRIPTS/app-process.cjs" "$TMOS_SCRIPTS/managed_app_lifecycle.sh" "$OUT/"
+cp "$TMFORGE_SCRIPTS/app-process.cjs" "$TMFORGE_SCRIPTS/managed_app_lifecycle.sh" "$OUT/"
 cp -a "$ROOT/packaging" "$OUT/packaging"
 cp "$ROOT/scripts/install-kms-broker.sh" "$OUT/install-kms-broker.sh"
 cp -a "$SCRCPY_STAGE" "$OUT/tools/scrcpy"
@@ -144,7 +144,7 @@ node "$ROOT/scripts/build-bundle-setup.cjs" --template "$SETUP_TEMPLATE" --out "
   --desktop-file TMS.desktop --icon-file favicon.svg --icon-rgba "$ROOT/packaging/setup-icon.rgba"
 chmod +x "$OUT/setup"
 [[ -x "$OUT/setup" ]] || die "bundle setup binary is missing"
-node "$TMOS_SCRIPTS/prepare_app_bundle.cjs" "$OUT" tms "$VER"
+node "$TMFORGE_SCRIPTS/prepare_app_bundle.cjs" "$OUT" tms "$VER"
 command -v desktop-file-validate >/dev/null && desktop-file-validate "$OUT/TMS.desktop"
 tar -C "$DIST" -czf "$DIST/$NAME.tar.gz" "$NAME"
 

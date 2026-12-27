@@ -6,7 +6,7 @@ import { installScrcpyVersion } from '../src/scenes/updater.js';
 
 const scriptDirectory = path.dirname(fileURLToPath(import.meta.url));
 const repositoryRoot = path.resolve(scriptDirectory, '..');
-const workRoot = process.env.TMOS_APP_WORK_ROOT || path.join(repositoryRoot, '.tmos-cache');
+const workRoot = process.env.TMFORGE_APP_WORK_ROOT || path.join(repositoryRoot, '.tmforge-cache');
 const root = process.env.TMS_SCRCPY_ROOT || path.join(workRoot, 'TMS', 'scrcpy');
 function configuredVersion() {
   if (process.env.TMS_SCRCPY_VERSION) return process.env.TMS_SCRCPY_VERSION;

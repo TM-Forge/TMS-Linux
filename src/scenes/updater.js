@@ -89,7 +89,7 @@ async function installArchive({ root, version, digest, url, fetchFn = fetch, run
 }
 
 export async function updateScrcpy({ root, currentVersion, fetchFn = fetch, runner = execute, supportedProtocolSeries = '5' }) {
-  if (process.platform !== 'linux' || process.arch !== 'x64') throw new Error('The TMOS scrcpy updater requires Linux x86_64');
+  if (process.platform !== 'linux' || process.arch !== 'x64') throw new Error('The TMFORGE scrcpy updater requires Linux x86_64');
   validateVersionTag(currentVersion);
   const response = await fetchFn(`${RELEASE_API}/latest`, {
     headers: { 'User-Agent': 'TMS-scrcpy-updater', Accept: 'application/vnd.github+json' },
@@ -110,7 +110,7 @@ export async function updateScrcpy({ root, currentVersion, fetchFn = fetch, runn
 // Download an exact stable scrcpy release for the app bundle. Used by build
 // scripts because /releases/latest may point at a newer protocol series.
 export async function installScrcpyVersion({ root, version, fetchFn = fetch, runner = execute }) {
-  if (process.platform !== 'linux' || process.arch !== 'x64') throw new Error('The TMOS scrcpy installer requires Linux x86_64');
+  if (process.platform !== 'linux' || process.arch !== 'x64') throw new Error('The TMFORGE scrcpy installer requires Linux x86_64');
   validateVersionTag(version);
   const response = await fetchFn(`${RELEASE_API}/tags/v${version}`, {
     headers: { 'User-Agent': 'TMS-scrcpy-installer', Accept: 'application/vnd.github+json' },

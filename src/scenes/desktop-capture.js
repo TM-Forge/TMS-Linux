@@ -105,7 +105,7 @@ export function createDesktopCapture({
     lastReport = null;
     let current;
     try {
-      // This executable links directly to the TMOS FFmpeg shared libraries.
+      // This executable links directly to the TMFORGE FFmpeg shared libraries.
       // Do not inherit a user's loader overrides into the native media path.
       const env = mediaRuntimeEnv({ env: parentEnv, runtimeDir, uid });
       current = spawnFn(mediaEngine, [kind === 'stream' ? '--run' : '--preview', displayId, String(fps)], {

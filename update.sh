@@ -18,10 +18,10 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$ROOT/scripts/build-settings.sh"
 REPO_ROOT="$(cd -- "$ROOT/../.." && pwd)"
 [[ -d "$REPO_ROOT/App/TMA" ]] || REPO_ROOT="$ROOT"
-TMOS_SCRIPTS="$ROOT/scripts"
-[[ -f "$TMOS_SCRIPTS/tma_ui.sh" ]] || TMOS_SCRIPTS="$REPO_ROOT/App/TMA/scripts"
-source "$TMOS_SCRIPTS/tma_ui.sh"
-APP_OUTPUT_DIR="$(tmos_app_output_dir "$ROOT")"
+TMFORGE_SCRIPTS="$ROOT/scripts"
+[[ -f "$TMFORGE_SCRIPTS/tma_ui.sh" ]] || TMFORGE_SCRIPTS="$REPO_ROOT/App/TMA/scripts"
+source "$TMFORGE_SCRIPTS/tma_ui.sh"
+APP_OUTPUT_DIR="$(tmforge_app_output_dir "$ROOT")"
 tma_ui_bootstrap 'TMS UPDATE' "$REPO_ROOT" "$ROOT/update.log" "$0" "$@"
 tma_ui_begin 'TMS UPDATE'
 tma_plan_singleton "action-${BASHPID}-update" 'TMS UPDATE'
@@ -60,7 +60,7 @@ if command -v cc >/dev/null; then
       die "KMS GPU probe dependencies are unavailable and no compatible probe is bundled"
     cp "$OUT/tools/tms-kms-gpu-probe" "$GPU_PROBE_TMP"
   fi
-  # build-kms-media.sh selects the persistent SDK or the verified TMOS FFmpeg
+  # build-kms-media.sh selects the persistent SDK or the verified TMFORGE FFmpeg
   # source cache. Always rebuild this small engine so update cannot preserve a
   # stale media binary merely because the SDK directory has not been materialized.
   "$ROOT/scripts/build-kms-media.sh" "$MEDIA_TMP"
@@ -163,7 +163,7 @@ cp "$GPU_ABI_TMP" "$OUT/tools/libtms-kms-gpu.so.abi"
 chmod 0644 "$OUT/tools/libtms-kms-gpu.so.abi"
 TMS_RUNTIME_ROOT="$OUT/runtime" "$ROOT/scripts/check-ffmpeg-runtime.sh" \
   "$OUT/runtime/ffmpeg/bin/ffmpeg" "$OUT/tools/tms-kms-media" "$GPU_ABI"
-node "$TMOS_SCRIPTS/prepare_app_bundle.cjs" "$OUT" tms "$VER"
+node "$TMFORGE_SCRIPTS/prepare_app_bundle.cjs" "$OUT" tms "$VER"
 command -v desktop-file-validate >/dev/null && desktop-file-validate "$OUT/TMS.desktop"
 
 tar -C "$DIST" -czf "$DIST/tms-$VER.tar.gz" "tms-$VER"

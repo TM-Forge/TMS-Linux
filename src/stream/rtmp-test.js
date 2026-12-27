@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
-import { REQUIRED_FFMPEG, tmosFfmpegEnv } from './ffmpeg.js';
+import { REQUIRED_FFMPEG, tmforgeFfmpegEnv } from './ffmpeg.js';
 const port = Number(process.env.TMS_TEST_RTMP_PORT ?? 1935);
 if (!Number.isInteger(port) || port < 1024 || port > 65535) throw new Error('TMS_TEST_RTMP_PORT must be 1024–65535');
 const folder = process.env.TMS_TEST_RTMP_DIR ?? '/tmp/tms-rtmp-test';
@@ -14,7 +14,7 @@ let child, stopping = false, retry, failed = 0;
 function listen() {
   const file = path.join(folder, `stream-${Date.now()}.flv`);
   console.log(`RTMP test ready: ${url}`);
-  child = spawn(REQUIRED_FFMPEG, ['-hide_banner','-loglevel','warning','-nostdin','-listen','1','-i',url,'-map','0','-c','copy','-f','flv',file], { stdio: ['ignore','ignore','pipe'], env: tmosFfmpegEnv() });
+  child = spawn(REQUIRED_FFMPEG, ['-hide_banner','-loglevel','warning','-nostdin','-listen','1','-i',url,'-map','0','-c','copy','-f','flv',file], { stdio: ['ignore','ignore','pipe'], env: tmforgeFfmpegEnv() });
   const started = Date.now();
   child.stderr.on('data', (data) => process.stderr.write(data));
   child.on('error', (error) => { console.error(error.message); stopping = true; process.exitCode = 1; });

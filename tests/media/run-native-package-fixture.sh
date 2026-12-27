@@ -4,18 +4,18 @@
 set -euo pipefail
 APP_ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
 REPO_ROOT="$(cd -- "$APP_ROOT/../.." && pwd)"
-fixture_cache="${TMOS_CACHE_ROOT:-${TMOS_DATA_ROOT:-$REPO_ROOT/../TMOS-data}/cache}"
+fixture_cache="${TMFORGE_CACHE_ROOT:-${TMFORGE_DATA_ROOT:-$REPO_ROOT/../tmforge-data}/cache}"
 fixture="$(mktemp -d "${TMPDIR:-/tmp}/tms-native-package-fixture.XXXXXX")"
 trap 'rm -rf -- "$fixture"' EXIT
-export TMOS_SOURCE_ROOT="$REPO_ROOT" TMOS_DATA_ROOT="$fixture"
-export TMOS_OUTPUT_ROOT="$fixture/output" TMOS_WORK_ROOT="$fixture/work"
-export TMOS_APP_OUTPUT_ROOT="$fixture/output/apps" TMOS_APP_WORK_ROOT="$fixture/work/apps"
-export TMOS_TMOS_OUTPUT_ROOT="$fixture/output/TMOS" TMOS_CACHE_ROOT="$fixture_cache"
-export TMOS_LOG_ROOT="$fixture/log" TMOS_TOOLS_ROOT="$fixture/tools"
+export TMFORGE_SOURCE_ROOT="$REPO_ROOT" TMFORGE_DATA_ROOT="$fixture"
+export TMFORGE_OUTPUT_ROOT="$fixture/output" TMFORGE_WORK_ROOT="$fixture/work"
+export TMFORGE_APP_OUTPUT_ROOT="$fixture/output/apps" TMFORGE_APP_WORK_ROOT="$fixture/work/apps"
+export TMFORGE_CORE_OUTPUT_ROOT="$fixture/output/tmforge" TMFORGE_CACHE_ROOT="$fixture_cache"
+export TMFORGE_LOG_ROOT="$fixture/log" TMFORGE_TOOLS_ROOT="$fixture/tools"
 # No UI/plan test here: exercise the package payload independently of a runner.
-export TMOS_CLI_SESSION=1
-unset TMOS_CLI_EVENT_FILE TMOS_CLI_SCOPE_ENTRY
-stage="$TMOS_APP_WORK_ROOT/TMA/stage"
+export TMFORGE_CLI_SESSION=1
+unset TMFORGE_CLI_EVENT_FILE TMFORGE_CLI_SCOPE_ENTRY
+stage="$TMFORGE_APP_WORK_ROOT/TMA/stage"
 mkdir -p "$stage"
 cat >"$stage/tma" <<'PLACEHOLDER'
 #!/usr/bin/env bash
@@ -27,7 +27,7 @@ for file in content_shell.pak icudtl.dat snapshot_blob.bin v8_context_snapshot.b
   printf 'Chromium placeholder for native packaging fixture\n' >"$stage/$file"
 done
 version="$(cat "$APP_ROOT/APP_VERSION")"
-bundle="$TMOS_APP_OUTPUT_ROOT/TMS/tms-$version"
+bundle="$TMFORGE_APP_OUTPUT_ROOT/TMS/tms-$version"
 bash "$APP_ROOT/pack.sh"
 before="$(sha256sum "$bundle/tma")"
 legacy_files=(src/stream/live-compositor.js src/stream/live-compositor-worker.js

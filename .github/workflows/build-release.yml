@@ -18,11 +18,11 @@ jobs:
         run: |
           set -euo pipefail
           docker run --rm \
-            -e TMOS_CLI_SESSION=1 \
-            -e TMOS_SOURCE_ROOT=/workspace/TMS-Linux \
-            -e TMOS_DATA_ROOT=/workspace/TMS-Linux/.tmos-ci/TMOS-data \
-            -e TMOS_APP_WORK_ROOT=/workspace/TMS-Linux/.tmos-ci/TMOS-data/work/apps \
-            -e TMOS_APP_OUTPUT_ROOT=/workspace/TMS-Linux/.tmos-ci/TMOS-data/output/apps \
+            -e TMFORGE_CLI_SESSION=1 \
+            -e TMFORGE_SOURCE_ROOT=/workspace/TMS-Linux \
+            -e TMFORGE_DATA_ROOT=/workspace/TMS-Linux/.tmforge-ci/tmforge-data \
+            -e TMFORGE_APP_WORK_ROOT=/workspace/TMS-Linux/.tmforge-ci/tmforge-data/work/apps \
+            -e TMFORGE_APP_OUTPUT_ROOT=/workspace/TMS-Linux/.tmforge-ci/tmforge-data/output/apps \
             -e GITHUB_TOKEN="${GITHUB_TOKEN:-}" \
             -v "$GITHUB_WORKSPACE:/workspace/TMS-Linux" \
             -w /workspace/TMS-Linux \
@@ -37,14 +37,14 @@ jobs:
                 nspr nss dbus-libs libxkbcommon mesa-libgbm systemd-libs
               chmod +x build.sh pack.sh update.sh run-tms.sh scripts/*.sh
               ./build.sh
-              chown -R "$(stat -c %u:%g /workspace/TMS-Linux)" /workspace/TMS-Linux/.tmos-ci
+              chown -R "$(stat -c %u:%g /workspace/TMS-Linux)" /workspace/TMS-Linux/.tmforge-ci
             '
 
       - name: Package release asset
         run: |
           set -euo pipefail
           VERSION="$(bash -c 'source scripts/build-settings.sh; printf "%s" "$APP_VERSION"' )"
-          SRC=".tmos-ci/TMOS-data/output/apps/TMS/tms-$VERSION.tar.gz"
+          SRC=".tmforge-ci/tmforge-data/output/apps/TMS/tms-$VERSION.tar.gz"
           [[ -s "$SRC" ]] || { echo "TMS package missing: $SRC" >&2; exit 1; }
           cp "$SRC" "tms-linux-$VERSION.tar.gz"
           sha256sum "tms-linux-$VERSION.tar.gz" > "tms-linux-$VERSION.tar.gz.sha256"

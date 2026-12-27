@@ -52,12 +52,12 @@ export function bundledFfplayPath(env = process.env) {
   return bundledMediaPaths(env).ffplayBinary;
 }
 export const REQUIRED_FFMPEG = bundledFfmpegPath();
-export const TMOS_FFMPEG_MANIFEST = bundledMediaPaths().ffmpegManifest;
+export const TMFORGE_FFMPEG_MANIFEST = bundledMediaPaths().ffmpegManifest;
 export const STREAM_FPS = 30;
 export const SUPPORTED_STREAM_FPS = Object.freeze([30, 60]);
 export const STREAM_VIDEO_BITRATE_KBPS = 4500;
 
-export function tmosFfmpegEnv(env = process.env, device = null) {
+export function tmforgeFfmpegEnv(env = process.env, device = null) {
   const paths = bundledMediaPaths(env);
   const clean = {
     ...env,
@@ -166,7 +166,7 @@ export async function findFfmpeg({ runner = execFileAsync, readManifest = fs.rea
       timeout: 5000,
       maxBuffer: 1024 * 1024,
       windowsHide: true,
-      env: tmosFfmpegEnv(env),
+      env: tmforgeFfmpegEnv(env),
     });
     const actual = String(stdout).match(/^ffmpeg version n?([0-9]+(?:\.[0-9]+){1,2})\b/m);
     if (!actual || actual[1] !== expected[1]) return null;
@@ -209,7 +209,7 @@ export async function probeEncoders(ffmpegPath, { runner = execFileAsync } = {})
       timeout: 8000,
       maxBuffer: 4 * 1024 * 1024,
       windowsHide: true,
-      env: tmosFfmpegEnv(),
+      env: tmforgeFfmpegEnv(),
     });
     return parseEncoderList(stdout);
   } catch {
@@ -223,7 +223,7 @@ export async function probeDecoders(ffmpegPath, { runner = execFileAsync } = {})
       timeout: 8000,
       maxBuffer: 4 * 1024 * 1024,
       windowsHide: true,
-      env: tmosFfmpegEnv(),
+      env: tmforgeFfmpegEnv(),
     });
     return parseDecoderList(stdout);
   } catch {
@@ -243,7 +243,7 @@ export async function probeVaapiEncoder(ffmpegPath, {
       '-f', 'lavfi', '-i', 'color=c=black:s=256x256:r=1',
       '-vf', 'format=nv12,hwupload', '-frames:v', '1',
       '-c:v', 'h264_vaapi', '-f', 'null', '-',
-    ], { timeout: 15000, maxBuffer: 1024 * 1024, windowsHide: true, env: tmosFfmpegEnv(process.env, device) });
+    ], { timeout: 15000, maxBuffer: 1024 * 1024, windowsHide: true, env: tmforgeFfmpegEnv(process.env, device) });
     return true;
   } catch (error) {
     onError?.(error);
@@ -261,7 +261,7 @@ export async function probeVaapiDecoder(mediaEnginePath, {
       timeout: 10000,
       maxBuffer: 1024 * 1024,
       windowsHide: true,
-      env: tmosFfmpegEnv(process.env, device),
+      env: tmforgeFfmpegEnv(process.env, device),
     });
     return String(stdout).trim() === 'TMS_FFMPEG_VAAPI_H264_DECODER=ready';
   } catch {

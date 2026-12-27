@@ -75,13 +75,13 @@ SYSTEMD_HELPER="$ROOT/app_server_systemd.sh"
 [[ -f "$SYSTEMD_HELPER" ]] || SYSTEMD_HELPER="$ROOT/../TMA/scripts/app_server_systemd.sh"
 [[ -f "$SYSTEMD_HELPER" ]] || die "app server systemd helper is missing"
 source "$SYSTEMD_HELPER"
-tmos_managed_begin "$APP_ID"
+tmforge_managed_begin "$APP_ID"
 
 PORT="${TMS_PORT:-8654}"
 BASE="http://127.0.0.1:$PORT"
 health() { node -e 'fetch(process.argv[1],{signal:AbortSignal.timeout(1000)}).then(r=>process.exit(r.ok?0:1),()=>process.exit(1))' "$BASE/api/health"; }
 systemd_status=0
-tmos_ensure_systemd_server tms "$BASE/api/health" || systemd_status=$?
+tmforge_ensure_systemd_server tms "$BASE/api/health" || systemd_status=$?
 ((systemd_status == 1)) && die "TMS server unit exists but did not become ready"
 # --- server -------------------------------------------------------------------
 NODE_PID=""

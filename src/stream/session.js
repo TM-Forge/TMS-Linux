@@ -9,7 +9,7 @@ import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { StreamError, ValidationError } from '../core/errors.js';
 import { normalizeQuality, normalizeRtmpUrl, qualityPreset, redactRtmpUrl } from '../core/config.js';
-import { buildFfmpegPublisherArgs, tmosFfmpegEnv } from './ffmpeg.js';
+import { buildFfmpegPublisherArgs, tmforgeFfmpegEnv } from './ffmpeg.js';
 
 const NO_VIDEO_TIMEOUT_MS = 10_000;
 const KILL_GRACE_MS = 1500;
@@ -256,7 +256,7 @@ export function createStreamManager({
       try {
         child = spawnFn(ffmpegPath, args, {
           stdio: ['pipe', 'ignore', 'pipe', 'pipe'],
-          env: tmosFfmpegEnv(),
+          env: tmforgeFfmpegEnv(),
         });
       } catch (err) {
         throw new StreamError(`Cannot start ffmpeg: ${err.message}`, {

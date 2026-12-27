@@ -14,14 +14,14 @@ fi
 BUNDLE="$(cd -- "$BUNDLE" && pwd)"
 
 BROKER_SRC="$BUNDLE/tools/tms-kms-broker"
-UNIT_SRC="$BUNDLE/packaging/tmos-tms-kms-broker.service"
-POLICY_SRC="$BUNDLE/packaging/com.tmos.tms.capture-screen.policy"
-SELINUX_SRC="$BUNDLE/packaging/tmos_tms_kms_broker.pp"
+UNIT_SRC="$BUNDLE/packaging/tmforge-tms-kms-broker.service"
+POLICY_SRC="$BUNDLE/packaging/com.tmforge.tms.capture-screen.policy"
+SELINUX_SRC="$BUNDLE/packaging/tmforge_tms_kms_broker.pp"
 BROKER_DST="/usr/local/libexec/tms/tms-kms-broker"
-SELINUX_DST="/usr/share/selinux/packages/tmos_tms_kms_broker.pp"
-UNIT_DST="/etc/systemd/system/tmos-tms-kms-broker.service"
-POLICY_DST="/usr/share/polkit-1/actions/com.tmos.tms.capture-screen.policy"
-SOCKET="/run/tmos/tms-kms-broker.sock"
+SELINUX_DST="/usr/share/selinux/packages/tmforge_tms_kms_broker.pp"
+UNIT_DST="/etc/systemd/system/tmforge-tms-kms-broker.service"
+POLICY_DST="/usr/share/polkit-1/actions/com.tmforge.tms.capture-screen.policy"
+SOCKET="/run/tmforge/tms-kms-broker.sock"
 
 die() { printf 'install-kms-broker: %s\n' "$*" >&2; exit 1; }
 
@@ -30,7 +30,7 @@ for file in "$BROKER_SRC" "$UNIT_SRC" "$POLICY_SRC"; do
 done
 
 if [[ ${EUID} -ne 0 ]]; then
-  mode="${TMOS_BROKER_ELEVATE:-}"
+  mode="${TMFORGE_BROKER_ELEVATE:-}"
   if [[ -z "$mode" ]]; then
     if command -v pkexec >/dev/null 2>&1 && [[ ! -t 0 ]]; then
       mode=pkexec
@@ -52,7 +52,7 @@ if [[ ${EUID} -ne 0 ]]; then
       exec sudo -- "$SELF" "$BUNDLE"
       ;;
     *)
-      die "unsupported TMOS_BROKER_ELEVATE value: $mode"
+      die "unsupported TMFORGE_BROKER_ELEVATE value: $mode"
       ;;
   esac
 fi
@@ -87,7 +87,7 @@ if command -v semodule >/dev/null 2>&1 && [[ -d /sys/fs/selinux ]]; then
     install -m 0644 -- "$SELINUX_SRC" "$SELINUX_DST"
     selinux_changed=1
   fi
-  if (( selinux_changed )) || ! semodule -l 2>/dev/null | grep -q '^tmos_tms_kms_broker'; then
+  if (( selinux_changed )) || ! semodule -l 2>/dev/null | grep -q '^tmforge_tms_kms_broker'; then
     semodule -i "$SELINUX_DST" || die "could not install SELinux policy module"
     changed=1
   fi
@@ -98,10 +98,10 @@ if command -v restorecon >/dev/null 2>&1; then
 fi
 
 systemctl daemon-reload
-systemctl enable tmos-tms-kms-broker.service >/dev/null 2>&1 || true
+systemctl enable tmforge-tms-kms-broker.service >/dev/null 2>&1 || true
 
-if (( changed )) || ! systemctl is-active --quiet tmos-tms-kms-broker.service; then
-  systemctl restart tmos-tms-kms-broker.service
+if (( changed )) || ! systemctl is-active --quiet tmforge-tms-kms-broker.service; then
+  systemctl restart tmforge-tms-kms-broker.service
 fi
 
 for _ in $(seq 1 50); do
@@ -109,7 +109,7 @@ for _ in $(seq 1 50); do
   sleep 0.1
 done
 [[ -S "$SOCKET" ]] || {
-  systemctl status tmos-tms-kms-broker.service --no-pager >&2 || true
+  systemctl status tmforge-tms-kms-broker.service --no-pager >&2 || true
   die "KMS broker socket did not appear at $SOCKET"
 }
 printf 'ติดตั้ง TMS DRM/KMS broker แล้ว: %s\n' "$BROKER_DST"
