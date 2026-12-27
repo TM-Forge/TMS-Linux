@@ -36,6 +36,25 @@ export function resolveScrcpyRoot(env = process.env, projectRoot = PROJECT_ROOT)
 }
 export const SCRCPY_ROOT = resolveScrcpyRoot();
 const DEFAULTS = { serial: '', bitrate: DEFAULT_SCRCPY_BITRATE, x: 20, y: 20, width: 360, height: 640 };
+// Preserve the phone's displayed area when its orientation or source aspect
+// changes, then fit the rotated rectangle inside the 1920x1080 output canvas.
+export function autoFitAndroidLayout(rect, videoWidth, videoHeight) {
+  if (!rect || !videoWidth || !videoHeight)
+    return rect;
+  const aspect = videoWidth / videoHeight;
+  const area = Math.max(1, rect.width * rect.height);
+  let height = Math.sqrt(area / aspect);
+  let width = height * aspect;
+  const scale = Math.min(1, 1920 / width, 1080 / height);
+  width = Math.max(32, Math.min(1920, Math.round(width * scale)));
+  height = Math.max(32, Math.min(1080, Math.round(height * scale)));
+  const centerX = rect.x + rect.width / 2;
+  const centerY = rect.y + rect.height / 2;
+  const x = Math.round(Math.max(0, Math.min(1920 - width, centerX - width / 2)));
+  const y = Math.round(Math.max(0, Math.min(1080 - height, centerY - height / 2)));
+  return { ...rect, x, y, width, height };
+}
+
 export function normalizePhone(value, current = DEFAULTS) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new ValidationError('Android scene settings must be an object');
   for (const key of Object.keys(value)) if (!(key in DEFAULTS)) throw new ValidationError(`Unknown Android scene setting: ${key}`);
@@ -178,7 +197,21 @@ export function createPhoneManager({dataDir,mediaEnginePath=fileURLToPath(new UR
           try{
             const report=JSON.parse(line);if(report?.type!=='media')continue;
             sequence=Number(report.captured)||0;
-            videoWidth=Number(report.sourceWidth)||videoWidth;videoHeight=Number(report.sourceHeight)||videoHeight;
+            const previousWidth=videoWidth,previousHeight=videoHeight;
+            const reportedWidth=Number(report.sourceWidth)||previousWidth;
+            const reportedHeight=Number(report.sourceHeight)||previousHeight;
+            if(reportedWidth>0&&reportedHeight>0){
+              videoWidth=reportedWidth;videoHeight=reportedHeight;
+              if(previousWidth>0&&previousHeight>0&&(reportedWidth!==previousWidth||reportedHeight!==previousHeight)){
+                const oldAspect=previousWidth/previousHeight,newAspect=reportedWidth/reportedHeight;
+                if(Math.abs(oldAspect-newAspect)>0.01){
+                  const fitted=autoFitAndroidLayout(settings,videoWidth,videoHeight);
+                  if(fitted.x!==settings.x||fitted.y!==settings.y||fitted.width!==settings.width||fitted.height!==settings.height){
+                    settings=fitted;persist();applyAndroidLayout(settings);
+                  }
+                }
+              }
+            }
             measuredFps=Number(report.compositedFps)||0;sourceFpsValue=Number(report.sourceFps)||0;
             decodeFpsValue=Number(report.decodedFps)||0;repeatedFramesValue=Number(report.androidRepeated)||0;capturePaused=report.capturePaused===true;
             screenFpsValue=Number(report.screenSampleFps)||0;encodedFpsValue=Number(report.encodedFps)||0;
