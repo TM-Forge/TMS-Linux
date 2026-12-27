@@ -536,6 +536,37 @@ static void free_plane_snapshots(struct plane_snapshot *snapshots,
   free(snapshots);
 }
 
+/* Cursor planes move independently of vblank and may be replaced while their
+ * DMA-BUF is exported. Keep the cursor out of the scanout-wide consistency
+ * check and retry only this export when its geometry changes mid-read; if it
+ * keeps changing, skip the pointer for one frame instead of stalling capture. */
+static int export_cursor_plane(struct opened_display *d, uint32_t plane_id,
+                               struct tms_kms_plane *meta, int *fds,
+                               uint32_t *fd_count) {
+  for (int attempt = 0; attempt < 6; attempt++) {
+    drmModePlane *plane = drmModeGetPlane(d->fd, plane_id);
+    if (!plane) return 0;
+    if (!(plane->possible_crtcs & (1u << d->crtc_index)) ||
+        plane->crtc_id != d->crtc->crtc_id || !plane->fb_id) {
+      drmModeFreePlane(plane);
+      return 0;
+    }
+    struct plane_snapshot before;
+    const bool have_snapshot = read_plane_snapshot(d->fd, plane_id, &before);
+    const uint32_t previous_fd_count = *fd_count;
+    const int exported = export_plane(d, plane, meta, fds, fd_count);
+    const bool unchanged =
+        have_snapshot && plane_snapshot_unchanged(d->fd, &before);
+    if (have_snapshot) free_plane_snapshot(&before);
+    drmModeFreePlane(plane);
+    if (exported > 0 && unchanged) return 1;
+    for (uint32_t i = previous_fd_count; i < *fd_count; i++) close(fds[i]);
+    *fd_count = previous_fd_count;
+    if (exported == 0) return 0;
+  }
+  return 0;
+}
+
 static int list_displays(struct tms_kms_display *items, uint32_t *count) {
   *count = 0; DIR *dir = opendir(CARD_DIR); if (!dir) return -1;
   unsigned supported_cards = 0, opened_cards = 0, readable_cards = 0;
@@ -592,10 +623,11 @@ static int capture_display(uint64_t id, struct tms_kms_response *r, struct tms_k
   /* DRM defaults legacy clients to overlay-only plane enumeration. Enable
      universal planes on this file descriptor so primary and cursor planes
      are visible to GETPLANERESOURCES and carry their `type` properties. */
-  if (drmSetClientCap(d.fd, DRM_CLIENT_CAP_UNIVERSAL_PLANES, 1) != 0) {
+  if (drmSetClientCap(d.fd, DRM_CLIENT_CAP_UNIVERSAL_PLANES, 1) != 0 ||
+      drmSetClientCap(d.fd, DRM_CLIENT_CAP_ATOMIC, 1) != 0) {
     r->status = TMS_KMS_UNSUPPORTED;
     snprintf(r->message, sizeof(r->message),
-             "Cannot enable universal DRM planes: %s", strerror(errno));
+             "Cannot enable universal/atomic DRM planes: %s", strerror(errno));
     close_display(&d);
     return -1;
   }
@@ -650,9 +682,14 @@ static int capture_display(uint64_t id, struct tms_kms_response *r, struct tms_k
       if (written > 0) summary_length += (size_t)written < sizeof(plane_summary) - summary_length
           ? (size_t)written : sizeof(plane_summary) - summary_length - 1;
     }
-    /* Cursor planes move independently of the scanout. TMS samples the screen
-       content, not the pointer, so never export them here either. */
-    if (prop_type == DRM_PLANE_TYPE_CURSOR) { drmModeFreePlane(plane); continue; }
+    if (prop_type == DRM_PLANE_TYPE_CURSOR) {
+      if (r->plane_count >= TMS_KMS_MAX_PLANES) { drmModeFreePlane(plane); continue; }
+      struct tms_kms_plane *meta = &planes[r->plane_count];
+      if (export_cursor_plane(&d, plane->plane_id, meta, fds, &fdc) > 0)
+        r->plane_count++;
+      drmModeFreePlane(plane);
+      continue;
+    }
     if (r->plane_count >= TMS_KMS_MAX_PLANES) { drmModeFreePlane(plane); result = -1; break; }
     struct tms_kms_plane *meta = &planes[r->plane_count];
     int exported = export_plane(&d, plane, meta, fds, &fdc);
