@@ -7,7 +7,7 @@ export class AndroidScene {
     this.connect=document.getElementById('androidConnect');this.refresh=document.getElementById('androidRefresh');
     this.updateButton=document.getElementById('androidUpdate');
     this.fpsMeta=document.getElementById('androidFpsMeta');
-    this.editor=new LayerEditor({element:this.layer,frameSize,onCommit:async rect=>{try{this.update(await this.request('/api/android','PATCH',rect));}catch(error){onError(error.message);}}});
+    this.editor=new LayerEditor({element:this.layer,frameSize,fitAspectOnSet:false,onCommit:async rect=>{try{this.update(await this.request('/api/android','PATCH',rect));}catch(error){onError(error.message);}}});
     this.updateButton.onclick=async()=>{this.updating=true;this.onChange();this.updateButton.textContent='Updating scrcpy…';try{const result=await this.request('/api/android/update','POST',{});this.updateButton.textContent=result.updated?`Updated to ${result.version}`:`Up to date · ${result.version}`;}catch(error){this.updateButton.textContent='Update scrcpy';onError(error.message);}finally{this.updating=false;this.onChange();}};
     this.refresh.onclick=()=>this.refreshDevices();
     this.connect.onclick=async()=>{

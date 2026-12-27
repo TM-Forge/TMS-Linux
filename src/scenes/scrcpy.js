@@ -7,6 +7,7 @@ import net from 'node:net';
 import { promisify } from 'node:util';
 import { ValidationError } from '../core/errors.js';
 import { mediaRuntimeEnv } from '../media/runtime-env.js';
+import { applyAndroidLayout } from '../media/android-layout.js';
 import { PROJECT_ROOT } from '../core/config.js';
 import { fileURLToPath } from 'node:url';
 
@@ -123,7 +124,7 @@ export function createPhoneManager({dataDir,mediaEnginePath=fileURLToPath(new UR
     if(typeof selectedDisplay!=='string'||!/^[0-9a-f]{16}$/.test(selectedDisplay))throw new ValidationError('No active DRM/KMS display is available for Android composition');
     if(!path.isAbsolute(mediaEnginePath))throw new ValidationError('Native DRM/KMS media engine path must be absolute');
     await stop(true);if(request!==startRequest)return status();
-    targetFps=runFps;activeMode=mode;settings=next;displayId=selectedDisplay;persist();
+    targetFps=runFps;activeMode=mode;settings=next;displayId=selectedDisplay;persist();applyAndroidLayout(settings);
     const own=generation;state='connecting';measuredFps=sourceFpsValue=screenFpsValue=encodedFpsValue=previewFpsValue=droppedFrames=0;decodeFpsValue=repeatedFramesValue=0;capturePaused=false;
     try{
       const found=await devices();if(own!==generation)return status();
@@ -250,5 +251,5 @@ export function createPhoneManager({dataDir,mediaEnginePath=fileURLToPath(new UR
     stop();
     throw new Error('Android VA-API media engine did not produce a frame within 20 seconds');
   }
-  return{status,devices,start,stop,startPublisher,async setFps(fps){if(!SUPPORTED_SCRCPY_FPS.includes(fps))throw new ValidationError('Android capture FPS must be 30 or 60');if(activeMode==='stream')throw new ValidationError('Stop streaming before changing Android capture FPS');if(targetFps===fps)return status();targetFps=fps;if(state==='ready'||state==='connecting')return start({...settings,displayId});return status();},async update(){if(updating||state==='ready'||state==='connecting')throw new ValidationError('Disconnect Android before updating scrcpy');updating=true;try{return await updateScrcpy({root:systemScrcpyRoot,currentVersion:version(),supportedProtocolSeries:SCRCPY_VIDEO_PROTOCOL_SERIES});}catch(error){throw new ValidationError(error.message);}finally{updating=false;}},frame:()=>null,subscribe(listener){listeners.add(listener);return()=>listeners.delete(listener);},async configure(patch){settings=normalizePhone(patch,settings);persist();if(state==='ready'||state==='connecting')return start({...settings,displayId});return status();}};
+  return{status,devices,start,stop,startPublisher,async setFps(fps){if(!SUPPORTED_SCRCPY_FPS.includes(fps))throw new ValidationError('Android capture FPS must be 30 or 60');if(activeMode==='stream')throw new ValidationError('Stop streaming before changing Android capture FPS');if(targetFps===fps)return status();targetFps=fps;if(state==='ready'||state==='connecting')return start({...settings,displayId});return status();},async update(){if(updating||state==='ready'||state==='connecting')throw new ValidationError('Disconnect Android before updating scrcpy');updating=true;try{return await updateScrcpy({root:systemScrcpyRoot,currentVersion:version(),supportedProtocolSeries:SCRCPY_VIDEO_PROTOCOL_SERIES});}catch(error){throw new ValidationError(error.message);}finally{updating=false;}},frame:()=>null,subscribe(listener){listeners.add(listener);return()=>listeners.delete(listener);},async configure(patch){const previous=settings;settings=normalizePhone(patch,settings);persist();applyAndroidLayout(settings);const mustRestart=('serial'in patch&&patch.serial!==previous.serial)||('bitrate'in patch&&patch.bitrate!==previous.bitrate);if(mustRestart&&(state==='ready'||state==='connecting'))return start({...settings,displayId});return status();}};
 }

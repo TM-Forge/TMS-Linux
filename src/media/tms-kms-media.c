@@ -142,12 +142,34 @@ static bool cursor_capture_hidden(void) {
   return access(path, F_OK) == 0;
 }
 
+static bool read_android_layout(uint32_t *x, uint32_t *y,
+                                uint32_t *width, uint32_t *height) {
+  const char *runtime = getenv("XDG_RUNTIME_DIR");
+  if (!runtime || runtime[0] != '/') return false;
+  char path[512];
+  const int written = snprintf(path, sizeof(path), "%s/tms-android-layout", runtime);
+  if (written <= 0 || (size_t)written >= sizeof(path)) return false;
+  FILE *file = fopen(path, "re");
+  if (!file) return false;
+  int layout_x = 0, layout_y = 0, layout_w = 0, layout_h = 0;
+  const int fields = fscanf(file, "%d %d %d %d",
+                            &layout_x, &layout_y, &layout_w, &layout_h);
+  fclose(file);
+  if (fields != 4 || layout_x < 0 || layout_x > 3840 ||
+      layout_y < 0 || layout_y > 2160 ||
+      layout_w < 32 || layout_w > 3840 ||
+      layout_h < 32 || layout_h > 2160) return false;
+  *x = (uint32_t)layout_x; *y = (uint32_t)layout_y;
+  *width = (uint32_t)layout_w; *height = (uint32_t)layout_h;
+  return true;
+}
+
 static int render_capture_layers(
     struct media_pipeline *p, struct tms_kms_gpu_compositor *compositor,
     const struct tms_kms_capture *capture,
     const struct tms_kms_plane *extra_plane, const int *extra_fds,
-    uint32_t extra_fd_count, struct tms_gpu_frame *output, char *error,
-    size_t error_size) {
+    uint32_t extra_fd_count, bool include_desktop,
+    struct tms_gpu_frame *output, char *error, size_t error_size) {
   const bool paused = capture->response.status == TMS_KMS_SESSION_INACTIVE;
   if (p->capture_paused != paused) {
     /* Queued old surfaces must not delay a privacy transition, even if all
@@ -171,38 +193,40 @@ static int render_capture_layers(
   struct tms_kms_plane planes[TMS_KMS_MAX_PLANES];
   uint64_t plane_timestamps[TMS_KMS_MAX_PLANES] = {0};
   int fds[TMS_KMS_MAX_FDS];
-  uint32_t plane_count = capture->response.plane_count;
-  uint32_t fd_count = (uint32_t)capture->fd_count;
+  uint32_t plane_count = include_desktop ? capture->response.plane_count : 0;
+  uint32_t fd_count = include_desktop ? (uint32_t)capture->fd_count : 0;
   if (plane_count > TMS_KMS_MAX_PLANES || fd_count > TMS_KMS_MAX_FDS) {
     set_error(error, error_size, "KMS capture exceeds compositor layer capacity");
     return -1;
   }
-  memcpy(planes, capture->planes, plane_count * sizeof(planes[0]));
-  memcpy(fds, capture->fds, fd_count * sizeof(fds[0]));
-  if (cursor_capture_hidden()) {
-    struct tms_kms_plane filtered_planes[TMS_KMS_MAX_PLANES];
-    int filtered_fds[TMS_KMS_MAX_FDS];
-    uint32_t kept_planes = 0, kept_fds = 0;
-    size_t source_fd = 0;
-    for (uint32_t i = 0; i < plane_count; i++) {
-      const uint32_t count = planes[i].fd_count;
-      if (planes[i].plane_type != 2u /* DRM_PLANE_TYPE_CURSOR */) {
-        filtered_planes[kept_planes++] = planes[i];
-        for (uint32_t j = 0; j < count; j++) {
-          if (kept_fds >= TMS_KMS_MAX_FDS) {
-            set_error(error, error_size, "KMS cursor filter exceeded DMA-BUF capacity");
-            return -1;
+  if (include_desktop) {
+    memcpy(planes, capture->planes, plane_count * sizeof(planes[0]));
+    memcpy(fds, capture->fds, fd_count * sizeof(fds[0]));
+    if (cursor_capture_hidden()) {
+      struct tms_kms_plane filtered_planes[TMS_KMS_MAX_PLANES];
+      int filtered_fds[TMS_KMS_MAX_FDS];
+      uint32_t kept_planes = 0, kept_fds = 0;
+      size_t source_fd = 0;
+      for (uint32_t i = 0; i < plane_count; i++) {
+        const uint32_t count = planes[i].fd_count;
+        if (planes[i].plane_type != 2u /* DRM_PLANE_TYPE_CURSOR */) {
+          filtered_planes[kept_planes++] = planes[i];
+          for (uint32_t j = 0; j < count; j++) {
+            if (kept_fds >= TMS_KMS_MAX_FDS) {
+              set_error(error, error_size, "KMS cursor filter exceeded DMA-BUF capacity");
+              return -1;
+            }
+            filtered_fds[kept_fds++] = fds[source_fd + j];
           }
-          filtered_fds[kept_fds++] = fds[source_fd + j];
         }
+        source_fd += count;
       }
-      source_fd += count;
-    }
-    if (kept_planes != plane_count) {
-      if (kept_planes) memcpy(planes, filtered_planes, kept_planes * sizeof(planes[0]));
-      if (kept_fds) memcpy(fds, filtered_fds, kept_fds * sizeof(fds[0]));
-      plane_count = kept_planes;
-      fd_count = kept_fds;
+      if (kept_planes != plane_count) {
+        if (kept_planes) memcpy(planes, filtered_planes, kept_planes * sizeof(planes[0]));
+        if (kept_fds) memcpy(fds, filtered_fds, kept_fds * sizeof(fds[0]));
+        plane_count = kept_planes;
+        fd_count = kept_fds;
+      }
     }
   }
   int64_t top_zpos = 0;
@@ -244,8 +268,8 @@ static int render_capture_layers(
   }
   int32_t mask_x = 0, mask_y = 0;
   uint32_t mask_w = 0, mask_h = 0;
-  if (read_capture_mask(capture->response.width, capture->response.height,
-                        &mask_x, &mask_y, &mask_w, &mask_h)) {
+  if (include_desktop && read_capture_mask(capture->response.width,
+        capture->response.height, &mask_x, &mask_y, &mask_w, &mask_h)) {
     tms_kms_gpu_compositor_set_capture_mask(compositor, mask_x, mask_y,
                                             mask_w, mask_h);
   } else {
@@ -539,7 +563,7 @@ static int run_media(uint64_t display_id, int fps, bool preview_only) {
     uint64_t capture_ns = capture.response.monotonic_ns;
     if (!next_output_ns || capture_ns >= next_output_ns) {
       if (!first_pts_ns) first_pts_ns = capture_ns;
-      if (render_capture_layers(&p, compositor, &capture, NULL, NULL, 0,
+      if (render_capture_layers(&p, compositor, &capture, NULL, NULL, 0, true,
                                 &gpu, error, sizeof(error)) != 0) goto done;
       (void)send_preview_frame(&p, &gpu);
       if (!preview_only) {
@@ -645,9 +669,12 @@ static int compose_android_frame(void *opaque, const AVFrame *decoded) {
     if (context->composed_android_generation == p->android_decoded) p->android_repeated++;
     context->composed_android_generation = p->android_decoded;
   }
+  uint32_t layout_x = context->x, layout_y = context->y;
+  uint32_t layout_w = context->width, layout_h = context->height;
+  (void)read_android_layout(&layout_x, &layout_y, &layout_w, &layout_h);
   if (include_android && tms_ffmpeg_frame_to_gpu_layer(decoded, p->drm_frames,
-          (int32_t)context->x, (int32_t)context->y,
-          context->width, context->height, UINT16_MAX, 0, &layer,
+          (int32_t)layout_x, (int32_t)layout_y,
+          layout_w, layout_h, UINT16_MAX, 0, &layer,
           context->error, sizeof(context->error)) != 0) {
     tms_kms_capture_close(&capture);
     return -1;
@@ -655,7 +682,7 @@ static int compose_android_frame(void *opaque, const AVFrame *decoded) {
   const int rendered = render_capture_layers(
       p, context->compositor, &capture, include_android ? &layer.plane : NULL,
       include_android ? layer.fds : NULL, include_android ? layer.fd_count : 0,
-      &gpu, context->error, sizeof(context->error));
+      false, &gpu, context->error, sizeof(context->error));
   if (include_android) tms_ffmpeg_gpu_layer_close(&layer);
   tms_kms_capture_close(&capture);
   if (rendered != 0) return -1;

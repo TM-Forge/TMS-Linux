@@ -35,8 +35,8 @@ export function transformRect(rect, dx, dy, handle, bounds, aspect = 0) {
   return { x: Math.round(x), y: Math.round(y), width: Math.round(width), height: Math.round(height) };
 }
 export class LayerEditor {
-  constructor({ element, frameSize, onCommit, aspect = 0, croppable = false }) {
-    this.element = element; this.frameSize = frameSize; this.onCommit = onCommit; this.aspect = aspect; this.croppable = croppable;
+  constructor({ element, frameSize, onCommit, aspect = 0, croppable = false, fitAspectOnSet = true }) {
+    this.element = element; this.frameSize = frameSize; this.onCommit = onCommit; this.aspect = aspect; this.croppable = croppable; this.fitAspectOnSet = fitAspectOnSet;
     this.frame = document.getElementById('previewFrame'); this.rect = null; this.busy = false; this.dirty = false;
     for (const handle of ['nw','ne','sw','se']) {
       const grip = document.createElement('span'); grip.className = `layer-grip grip-${handle}`; grip.dataset.handle = handle; grip.setAttribute('aria-hidden','true'); element.append(grip);
@@ -63,7 +63,7 @@ export class LayerEditor {
     else if (!this.initialAspect) this.initialAspect = rect.width / rect.height;
     const bounds = this.frameSize();
     let width = rect.width, height = rect.height;
-    if (this.aspect > 0) height = width / this.aspect;
+    if (this.fitAspectOnSet && this.aspect > 0) height = width / this.aspect;
     const scale = Math.min(1, bounds.width / width, bounds.height / height);
     width *= scale; height *= scale;
     this.rect = { x: rect.x, y: rect.y, width, height };
