@@ -27,6 +27,7 @@ void tms_preview_socket_close(struct tms_preview_socket *p) {
   p->fd = -1;
   p->dropped += p->pending_count;
   p->pending_count = 0;
+  memset(p->pending_since, 0, sizeof(p->pending_since));
 }
 
 void tms_preview_socket_poll(struct tms_preview_socket *p) {
@@ -53,6 +54,8 @@ void tms_preview_socket_poll(struct tms_preview_socket *p) {
       if (p->pending[i] != ack.monotonic_ns) continue;
       memmove(p->pending + i, p->pending + i + 1,
           (p->pending_count - i - 1) * sizeof(p->pending[0]));
+      memmove(p->pending_since + i, p->pending_since + i + 1,
+          (p->pending_count - i - 1) * sizeof(p->pending_since[0]));
       p->pending_count--;
       if (ack.status == 1) p->dropped++;
       break;
@@ -78,6 +81,14 @@ int tms_preview_socket_send(struct tms_preview_socket *p, const char *path,
     const struct tms_gpu_frame *frame, uint64_t now_ns) {
   if (!p || !frame || frame->fd < 0 || !frame->monotonic_ns) return -1;
   tms_preview_socket_poll(p);
+  /* A lost release ACK must never wedge the bounded lease queue forever.
+   * Reconnect with a fresh queue if the peer has held frames for 2 seconds. */
+  if (p->fd >= 0 && p->pending_count > 0 && now_ns >= p->pending_since[0] &&
+      now_ns - p->pending_since[0] > 2000000000ull) {
+    tms_preview_socket_close(p);
+    p->retry_after_ns = now_ns + 100000000ull;
+    return 0;
+  }
   if (p->fd < 0) {
     if (now_ns < p->retry_after_ns) return 0;
     p->retry_after_ns = now_ns + 500000000u;
@@ -101,7 +112,9 @@ int tms_preview_socket_send(struct tms_preview_socket *p, const char *path,
   memcpy(CMSG_DATA(cmsg), &frame->fd, sizeof(frame->fd));
   ssize_t sent = sendmsg(p->fd, &msg, MSG_DONTWAIT | MSG_NOSIGNAL);
   if (sent == sizeof(message)) {
-    p->pending[p->pending_count++] = frame->monotonic_ns;
+    p->pending[p->pending_count] = frame->monotonic_ns;
+    p->pending_since[p->pending_count] = now_ns;
+    p->pending_count++;
   } else {
     p->dropped++;
     if (sent >= 0 || (errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR)) tms_preview_socket_close(p);

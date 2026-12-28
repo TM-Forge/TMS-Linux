@@ -213,8 +213,9 @@ function handleMessage(raw) {
 function handleClose(code) {
   switch (code) {
     case 4401:
-      // Authentication ผิด -> หยุดทำงาน
+      // Authentication ผิด -> หยุดทำงานและส่ง exit code 1 ให้ TMS แสดง error
       console.error("[gateway] Authentication failed (4401). Stopping.");
+      process.exitCode = 1;
       return;
 
     case 4404:

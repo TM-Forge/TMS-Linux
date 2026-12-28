@@ -118,6 +118,25 @@ int main(void) {
   assert(p.pending_count == 1);
   tms_preview_socket_close(&p);
   close(receiver);
+  /* A peer that never acknowledges its leases is dropped and reconnected. */
+  p.retry_after_ns = 0;
+  frame.monotonic_ns = 20;
+  assert(!tms_preview_socket_send(&p, address.sun_path, &frame, 4000000000u));
+  receiver = accept4(listener, NULL, NULL, SOCK_CLOEXEC); assert(receiver >= 0);
+  receive_frame(receiver, 20, object);
+  frame.monotonic_ns = 21;
+  assert(!tms_preview_socket_send(&p, address.sun_path, &frame, 4000000100u));
+  assert(p.pending_count == 2);
+  frame.monotonic_ns = 22;
+  assert(!tms_preview_socket_send(&p, address.sun_path, &frame, 7000000000u));
+  assert(p.fd == -1 && p.pending_count == 0 && p.dropped >= 6);
+  frame.monotonic_ns = 23;
+  assert(!tms_preview_socket_send(&p, address.sun_path, &frame, 7100000000u));
+  close(receiver);
+  receiver = accept4(listener, NULL, NULL, SOCK_CLOEXEC); assert(receiver >= 0);
+  receive_frame(receiver, 23, object);
+  tms_preview_socket_close(&p);
+  close(receiver);
   close(object); close(listener); unlink(address.sun_path); rmdir(directory);
   puts("Preview bounded queue, FD lifetime, ACK validation and reconnect fixtures passed");
   return 0;

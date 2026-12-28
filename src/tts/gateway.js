@@ -8,16 +8,27 @@ export function createTikTokGateway({ gatewayDir, credentials, eventsUrl='http:/
   if(['waiting','starting','running'].includes(state))return status();
   const {username,apiKey}=credentials();
   if(!username||!apiKey)throw new ValidationError('Set the TikTok username and EulerStream API key in TTS Settings');
+  if(apiKey.includes('...')||apiKey==='YOUR_EULERSTREAM_API_KEY')throw new ValidationError('EulerStream API key is truncated or a placeholder — paste the full key from the EulerStream dashboard');
   state='waiting';lastError='';startedAt=Date.now()+startupDelayMs;
   timer=setTimeout(()=>{
    timer=null;state='starting';
    try {
+    let stderrTail='';
     child=spawnFn(process.execPath,['index.js'],{cwd:gatewayDir,env:{...process.env,TMS_TIKTOK_USERNAME:username,TMS_EULERSTREAM_API_KEY:apiKey,TMS_TTS_EVENTS_URL:eventsUrl},stdio:['ignore','pipe','pipe']});
     child.stdout?.on('data',chunk=>{const line=String(chunk).trim();if(line)logger?.info('TikTok gateway',{message:line.replace(apiKey,'[redacted]')});});
-    child.stderr?.on('data',chunk=>{const line=String(chunk).trim();if(line)logger?.warn('TikTok gateway',{message:line.replace(apiKey,'[redacted]')});});
+    child.stderr?.on('data',chunk=>{const line=String(chunk).trim();if(!line)return;stderrTail=(stderrTail+line+'\n').slice(-2000);logger?.warn('TikTok gateway',{message:line.replace(apiKey,'[redacted]')});});
     child.once('spawn',()=>{state='running';startedAt=Date.now();onStarted();});
     child.once('error',error=>{lastError=error.message;state='error';child=null;onStopped();logger?.error('TikTok gateway failed to start',{message:error.message});});
-    child.once('exit',(code,signal)=>{if(child){child=null;state=code===0?'stopped':'error';if(code!==0)lastError=`Gateway exited (${signal||code})`;onStopped();}});
+    child.once('exit',(code,signal)=>{
+      if(!child)return;
+      child=null;
+      const authFailed=/Authentication failed \(4401\)/.test(stderrTail);
+      state=code===0&&!authFailed?'stopped':'error';
+      if(authFailed)lastError='EulerStream authentication failed (4401) — check the API key';
+      else if(code!==0)lastError=`Gateway exited (${signal||code})`;
+      onStopped();
+      if(state==='error')logger?.error('TikTok gateway stopped',{message:lastError});
+    });
    } catch(error){lastError=error.message;state='error';child=null;onStopped();logger?.error('TikTok gateway failed to start',{message:error.message});}
   },startupDelayMs);
   timer.unref?.();return status();

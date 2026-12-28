@@ -32,6 +32,7 @@
 #include <string.h>
 #include <stddef.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <sys/un.h>
 #include <time.h>
 #include <unistd.h>
@@ -85,6 +86,7 @@ struct media_pipeline {
   struct tms_overlay_frame_socket overlay_socket;
   bool overlay_socket_open;
   bool capture_paused;
+  bool android_connected;
   uint64_t android_decoded, android_repeated, last_report_decoded;
   struct tms_output_queue output;
 };
@@ -370,14 +372,17 @@ static void report_status(struct media_pipeline *p, const char *state,
       "\"sourceWidth\":%u,\"sourceHeight\":%u,"
       "\"sampled\":%" PRIu64 ",\"previewPresented\":%" PRIu64 ","
       "\"captured\":%" PRIu64 ",\"encoded\":%" PRIu64 ",\"dropped\":%" PRIu64 ","
-      "\"previewConnected\":%s,\"previewDropped\":%" PRIu64 "}\n",
+      "\"previewConnected\":%s,\"previewDropped\":%" PRIu64 ","
+      "\"androidConnected\":%s,\"androidBlackout\":%s}\n",
       now, state, p->fps, sample_fps, composited_fps, enc_fps, preview_fps,
       p->source_fps, p->capture_paused ? "true" : "false",
       elapsed > 0.0 ? (double)(p->android_decoded - p->last_report_decoded) / elapsed : 0.0,
       p->android_decoded, p->android_repeated,
       p->source_width, p->source_height,
       p->sampled, p->preview.presented, p->captured, p->encoded, p->dropped,
-      p->preview.fd >= 0 ? "true" : "false", p->preview.dropped);
+      p->preview.fd >= 0 ? "true" : "false", p->preview.dropped,
+      p->android_connected ? "true" : "false",
+      p->android_connected ? "false" : "true");
   p->last_report_ns = now;
   p->last_report_sampled = p->sampled;
   p->last_report_captured = p->captured;
@@ -710,8 +715,14 @@ struct android_media_context {
   struct tms_kms_session kms_session;
   struct tms_kms_gpu_compositor *compositor;
   struct tms_ffmpeg_vaapi_decoder *decoder;
+  struct tms_scrcpy_parser *parser;
   uint32_t x, y, width, height;
   bool preview_only;
+  bool persistent_input;
+  bool blackout;
+  int input_listener, input_client;
+  char input_path[sizeof(((struct sockaddr_un *)0)->sun_path)];
+  char render_node[128];
   AVFrame *latest_android;
   uint8_t *config_data;
   size_t config_size;
@@ -721,13 +732,54 @@ struct android_media_context {
   char error[512];
 };
 
+static int emit_android_frame(struct android_media_context *context,
+                              struct tms_gpu_frame *gpu) {
+  struct media_pipeline *p = &context->pipeline;
+  (void)send_preview_frame(p, gpu);
+  p->captured++;
+  if (!context->preview_only) {
+    const uint64_t output_ns = monotonic_ns();
+    if (!context->first_output_ns) context->first_output_ns = output_ns;
+    const int64_t pts = av_rescale_q(
+        (int64_t)(output_ns - context->first_output_ns),
+        (AVRational){1, 1000000000}, p->encoder->time_base);
+    AVFrame *drm_frame = tms_ffmpeg_drm_frame_create(
+        gpu, p->drm_frames, pts, context->error, sizeof(context->error));
+    if (!drm_frame) return -1;
+    const int rc = av_buffersrc_add_frame_flags(
+        p->filter_source, drm_frame, AV_BUFFERSRC_FLAG_KEEP_REF);
+    av_frame_free(&drm_frame);
+    if (rc < 0) {
+      fail_av(context->error, sizeof(context->error),
+              "Submit Android GPU frame to VA-API", rc);
+      return -1;
+    }
+    if (encode_filtered(p, context->error, sizeof(context->error)) != 0)
+      return -1;
+  }
+  report_status(p, "running", false);
+  return 0;
+}
+
+static int compose_black_frame(struct android_media_context *context) {
+  struct tms_gpu_frame gpu = {.fd = -1};
+  const uint64_t now_ns = monotonic_ns();
+  const int rendered = tms_kms_gpu_compositor_render_layers_timestamped(
+      context->compositor, OUTPUT_WIDTH, OUTPUT_HEIGHT, NULL, NULL, 0,
+      NULL, 0, now_ns, &gpu, context->error, sizeof(context->error));
+  if (rendered != 0) return -1;
+  const int encoded = emit_android_frame(context, &gpu);
+  tms_gpu_frame_close(&gpu);
+  return encoded;
+}
+
 static int compose_android_frame(void *opaque, const AVFrame *decoded) {
   struct android_media_context *context = opaque;
   struct media_pipeline *p = &context->pipeline;
+  if (context->blackout || !decoded) return compose_black_frame(context);
   struct tms_kms_capture capture;
   struct tms_owned_gpu_layer layer;
   struct tms_gpu_frame gpu = {.fd = -1};
-  AVFrame *drm_frame = NULL;
   memset(&capture, 0, sizeof(capture));
   for (size_t i = 0; i < TMS_KMS_MAX_FDS; i++) capture.fds[i] = -1;
   const int capture_result = tms_kms_session_capture(&context->kms_session, &capture,
@@ -757,36 +809,9 @@ static int compose_android_frame(void *opaque, const AVFrame *decoded) {
   if (include_android) tms_ffmpeg_gpu_layer_close(&layer);
   tms_kms_capture_close(&capture);
   if (rendered != 0) return -1;
-  (void)send_preview_frame(p, &gpu);
-  p->captured++;
-  if (!context->preview_only) {
-    const uint64_t output_ns = monotonic_ns();
-    if (!context->first_output_ns) context->first_output_ns = output_ns;
-    const int64_t pts = av_rescale_q((int64_t)(output_ns - context->first_output_ns), (AVRational){1, 1000000000},
-                                     p->encoder->time_base);
-    drm_frame = tms_ffmpeg_drm_frame_create(&gpu, p->drm_frames, pts,
-        context->error, sizeof(context->error));
-    if (!drm_frame) {
-      tms_gpu_frame_close(&gpu);
-      return -1;
-    }
-    const int rc = av_buffersrc_add_frame_flags(p->filter_source, drm_frame,
-                                                AV_BUFFERSRC_FLAG_KEEP_REF);
-    av_frame_free(&drm_frame);
-    if (rc < 0) {
-      fail_av(context->error, sizeof(context->error),
-              "Submit Android GPU frame to VA-API", rc);
-      tms_gpu_frame_close(&gpu);
-      return -1;
-    }
-    if (encode_filtered(p, context->error, sizeof(context->error)) != 0) {
-      tms_gpu_frame_close(&gpu);
-      return -1;
-    }
-  }
+  const int encoded = emit_android_frame(context, &gpu);
   tms_gpu_frame_close(&gpu);
-  report_status(p, "running", false);
-  return 0;
+  return encoded;
 }
 
 static int remember_android_frame(void *opaque, const AVFrame *decoded) {
@@ -802,6 +827,10 @@ static int remember_android_frame(void *opaque, const AVFrame *decoded) {
   av_frame_free(&context->latest_android);
   context->latest_android = latest;
   context->pipeline.android_decoded++;
+  const bool first = !context->pipeline.android_connected;
+  context->pipeline.android_connected = true;
+  context->blackout = false;
+  if (first) report_status(&context->pipeline, "running", true);
   return 0;
 }
 
@@ -880,6 +909,12 @@ static int on_scrcpy_event(void *opaque,
     packet_data = combined;
     packet_size = (uint32_t)(context->config_size + event->size);
   }
+  if (!context->decoder) {
+    free(combined);
+    set_error(context->error, sizeof(context->error),
+              "Android H.264 decoder is not open");
+    return -1;
+  }
   const int decoded = tms_ffmpeg_vaapi_decoder_packet(context->decoder,
           packet_data, packet_size, pts, remember_android_frame, context,
           context->error, sizeof(context->error));
@@ -887,6 +922,125 @@ static int on_scrcpy_event(void *opaque,
   if (decoded != 0) return -1;
   if (context->config_dirty) context->config_dirty = false;
   return 0;
+}
+
+static void android_stream_reset(struct android_media_context *context,
+                                 bool close_decoder) {
+  if (context->input_client >= 0) {
+    close(context->input_client);
+    context->input_client = -1;
+  }
+  if (context->parser) {
+    tms_scrcpy_parser_destroy(context->parser);
+    context->parser = NULL;
+  }
+  av_frame_free(&context->latest_android);
+  free(context->config_data);
+  context->config_data = NULL;
+  context->config_size = 0;
+  context->config_dirty = false;
+  context->pipeline.android_connected = false;
+  context->pipeline.source_width = 0;
+  context->pipeline.source_height = 0;
+  context->pipeline.source_fps = 0;
+  context->pipeline.source_fps_frames = 0;
+  context->pipeline.source_fps_start_pts = 0;
+  context->composed_android_generation = 0;
+  context->blackout = true;
+  if (close_decoder && context->decoder) {
+    tms_ffmpeg_vaapi_decoder_close(context->decoder);
+    context->decoder = NULL;
+  }
+}
+
+static int open_android_input_socket(struct android_media_context *context,
+                                     char *error, size_t error_size) {
+  const char *path = getenv("TMS_ANDROID_INPUT_SOCKET");
+  if (!path || !*path) return 0;
+  if (path[0] != '/' || strlen(path) >= sizeof(context->input_path)) {
+    set_error(error, error_size, "Android input socket path is invalid");
+    return -1;
+  }
+  char parent_path[sizeof(context->input_path)];
+  snprintf(parent_path, sizeof(parent_path), "%s", path);
+  char *slash = strrchr(parent_path, '/');
+  if (!slash || slash == parent_path) {
+    set_error(error, error_size, "Android input socket must be inside a private runtime directory");
+    return -1;
+  }
+  *slash = '\0';
+  struct stat parent;
+  if (stat(parent_path, &parent) != 0 || !S_ISDIR(parent.st_mode) ||
+      parent.st_uid != getuid() || (parent.st_mode & 0077) != 0) {
+    set_error(error, error_size, "Android input socket parent must be private");
+    return -1;
+  }
+  struct stat existing;
+  if (lstat(path, &existing) == 0) {
+    if (!S_ISSOCK(existing.st_mode) || existing.st_uid != getuid()) {
+      set_error(error, error_size, "Refusing to replace an unsafe Android input socket");
+      return -1;
+    }
+    unlink(path);
+  } else if (errno != ENOENT) {
+    set_error(error, error_size, "Cannot inspect Android input socket path");
+    return -1;
+  }
+  int listener = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
+  if (listener < 0) {
+    set_error(error, error_size, "Cannot create Android input socket");
+    return -1;
+  }
+  struct sockaddr_un address = {0};
+  address.sun_family = AF_UNIX;
+  memcpy(address.sun_path, path, strlen(path) + 1);
+  if (bind(listener, (struct sockaddr *)&address, sizeof(address)) != 0 ||
+      chmod(path, 0600) != 0 || listen(listener, 1) != 0) {
+    set_error(error, error_size, "Cannot listen on Android input socket");
+    close(listener);
+    unlink(path);
+    return -1;
+  }
+  snprintf(context->input_path, sizeof(context->input_path), "%s", path);
+  context->input_listener = listener;
+  context->persistent_input = true;
+  return 0;
+}
+
+static int accept_android_input(struct android_media_context *context) {
+  int client = accept4(context->input_listener, NULL, NULL,
+                       SOCK_CLOEXEC | SOCK_NONBLOCK);
+  if (client < 0) {
+    if (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR) return 0;
+    set_error(context->error, sizeof(context->error),
+              "Cannot accept Android input connection");
+    return -1;
+  }
+  if (context->input_client >= 0) {
+    close(context->input_client);
+    context->input_client = -1;
+  }
+  if (context->parser) tms_scrcpy_parser_destroy(context->parser);
+  context->parser = NULL;
+  if (!context->decoder) {
+    context->decoder = tms_ffmpeg_vaapi_decoder_open(
+        context->render_node, context->error, sizeof(context->error));
+    if (!context->decoder) {
+      close(client);
+      return -1;
+    }
+  }
+  context->parser = tms_scrcpy_parser_create(on_scrcpy_event, context,
+                                              context->error, sizeof(context->error));
+  if (!context->parser) {
+    close(client);
+    return -1;
+  }
+  context->input_client = client;
+  context->blackout = true;
+  context->pipeline.android_connected = false;
+  context->error[0] = 0;
+  return 1;
 }
 
 static int run_android_media(uint64_t display_id, int fps, uint32_t x,
@@ -898,6 +1052,9 @@ static int run_android_media(uint64_t display_id, int fps, uint32_t x,
     .kms_session = {.fd = -1},
     .x = x, .y = y, .width = width, .height = height,
     .preview_only = preview_only,
+    .blackout = true,
+    .input_listener = -1,
+    .input_client = -1,
   };
   struct media_pipeline *p = &context.pipeline;
   const char *status_fd = getenv("TMS_MEDIA_STATUS_FD");
@@ -905,7 +1062,6 @@ static int run_android_media(uint64_t display_id, int fps, uint32_t x,
     uint32_t value;
     p->status_fd = parse_u32(status_fd, &value) ? (int)value : -1;
   }
-  struct tms_scrcpy_parser *parser = NULL;
   av_log_set_level(AV_LOG_WARNING);
   avformat_network_init();
   if (tms_kms_session_open(&context.kms_session, display_id, context.error,
@@ -919,20 +1075,22 @@ static int run_android_media(uint64_t display_id, int fps, uint32_t x,
     goto done;
   const char *render_node =
       tms_kms_gpu_compositor_render_node(context.compositor);
-  if (!render_node || !*render_node) {
+  if (!render_node || !*render_node ||
+      strlen(render_node) >= sizeof(context.render_node)) {
     set_error(context.error, sizeof(context.error),
               "GPU compositor did not identify its AMD/Intel render node");
     goto done;
   }
+  snprintf(context.render_node, sizeof(context.render_node), "%s", render_node);
   rc = av_hwdevice_ctx_create(&p->drm_device, AV_HWDEVICE_TYPE_DRM,
-                              render_node, NULL, 0);
+                              context.render_node, NULL, 0);
   if (rc < 0) {
     fail_av(context.error, sizeof(context.error),
             "Open GPU DRM node for Android composition", rc);
     goto done;
   }
   rc = av_hwdevice_ctx_create(&p->vaapi_device, AV_HWDEVICE_TYPE_VAAPI,
-                              render_node, NULL, 0);
+                              context.render_node, NULL, 0);
   if (rc < 0) {
     fail_av(context.error, sizeof(context.error),
             "Open matching GPU VA-API device for Android composition", rc);
@@ -955,16 +1113,24 @@ static int run_android_media(uint64_t display_id, int fps, uint32_t x,
             "Initialize Android DRM PRIME frame context", rc);
     goto done;
   }
+  if (open_android_input_socket(&context, context.error,
+                                sizeof(context.error)) != 0)
+    goto done;
   context.decoder = tms_ffmpeg_vaapi_decoder_open(
-      render_node, context.error, sizeof(context.error));
+      context.render_node, context.error, sizeof(context.error));
   if (!context.decoder) goto done;
   if (!preview_only &&
       (init_filter_graph(p, context.error, sizeof(context.error)) != 0 ||
        init_encoder_and_muxer(p, context.error, sizeof(context.error)) != 0))
     goto done;
-  parser = tms_scrcpy_parser_create(on_scrcpy_event, &context,
-                                     context.error, sizeof(context.error));
-  if (!parser) goto done;
+  if (context.persistent_input) {
+    context.blackout = true;
+  } else {
+    context.blackout = false;
+    context.parser = tms_scrcpy_parser_create(on_scrcpy_event, &context,
+                                              context.error, sizeof(context.error));
+    if (!context.parser) goto done;
+  }
   if (install_stop_signals() != 0) {
     snprintf(context.error, sizeof(context.error),
              "Cannot install stop signal handlers: %s", strerror(errno));
@@ -991,6 +1157,51 @@ static int run_android_media(uint64_t display_id, int fps, uint32_t x,
     }
     now = monotonic_ns();
     const int timeout_ms = tms_frame_clock_wait_ms(&output_clock, now);
+    if (context.persistent_input) {
+      struct pollfd input_poll = {
+          .fd = context.input_client >= 0 ? context.input_client
+                                          : context.input_listener,
+          .events = POLLIN,
+      };
+      const int ready = poll(&input_poll, 1, timeout_ms);
+      if (ready < 0) {
+        if (errno == EINTR) continue;
+        snprintf(context.error, sizeof(context.error), "Poll Android input: %s", strerror(errno));
+        goto done;
+      }
+      if (!ready) continue;
+      if (context.input_client < 0) {
+        const int accepted = accept_android_input(&context);
+        if (accepted < 0) goto done;
+        continue;
+      }
+      bool disconnected = false;
+      for (int iteration = 0; iteration < 16; iteration++) {
+        const ssize_t amount = read(context.input_client, input, sizeof(input));
+        if (amount > 0) {
+          if (tms_scrcpy_parser_feed(context.parser, input, (size_t)amount,
+                  context.error, sizeof(context.error)) != 0) {
+            disconnected = true;
+            break;
+          }
+          continue;
+        }
+        if (amount == 0) {
+          disconnected = true;
+          break;
+        }
+        if (errno == EINTR) continue;
+        if (errno == EAGAIN || errno == EWOULDBLOCK) break;
+        disconnected = true;
+        break;
+      }
+      if (disconnected) {
+        context.error[0] = 0;
+        android_stream_reset(&context, true);
+        report_status(p, "running", true);
+      }
+      continue;
+    }
     struct pollfd input_poll = { .fd = STDIN_FILENO, .events = POLLIN };
     const int ready = poll(&input_poll, 1, timeout_ms);
     if (ready < 0) {
@@ -1001,7 +1212,7 @@ static int run_android_media(uint64_t display_id, int fps, uint32_t x,
     if (!ready) continue;
     const ssize_t amount = read(STDIN_FILENO, input, sizeof(input));
     if (amount > 0) {
-      if (tms_scrcpy_parser_feed(parser, input, (size_t)amount,
+      if (tms_scrcpy_parser_feed(context.parser, input, (size_t)amount,
               context.error, sizeof(context.error)) != 0)
         goto done;
       continue;
@@ -1019,12 +1230,24 @@ static int run_android_media(uint64_t display_id, int fps, uint32_t x,
              "Read scrcpy video input: %s", strerror(errno));
     goto done;
   }
-  if (!preview_only && tms_ffmpeg_vaapi_decoder_flush(context.decoder,
+  if (!preview_only && context.decoder &&
+      tms_ffmpeg_vaapi_decoder_flush(context.decoder,
           remember_android_frame, &context, context.error,
           sizeof(context.error)) != 0)
     result = 1;
 done:
-  if (parser) tms_scrcpy_parser_destroy(parser);
+  if (context.parser) {
+    tms_scrcpy_parser_destroy(context.parser);
+    context.parser = NULL;
+  }
+  if (context.input_client >= 0) close(context.input_client);
+  if (context.input_listener >= 0) close(context.input_listener);
+  if (context.persistent_input && context.input_path[0]) {
+    struct stat input_stat;
+    if (lstat(context.input_path, &input_stat) == 0 &&
+        S_ISSOCK(input_stat.st_mode) && input_stat.st_uid == getuid())
+      unlink(context.input_path);
+  }
   if (result == 0 && p->encoder && p->muxer) {
     rc = av_buffersrc_add_frame_flags(p->filter_source, NULL, 0);
     if ((rc < 0 && rc != AVERROR_EOF) ||

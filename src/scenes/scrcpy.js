@@ -92,9 +92,9 @@ export function serverArgs({ serial, remote, scid, bitrate, fps = SCRCPY_MAX_FPS
   if (!SUPPORTED_SCRCPY_FPS.includes(fps)) throw new ValidationError('Android capture FPS must be 30 or 60');
   // Keep scrcpy's framed v5 video protocol so packet PTS, codec config and
   // session-size changes remain available to the native media path.
-  return ['-s',serial,'shell',`CLASSPATH=${remote}`,'app_process','/','com.genymobile.scrcpy.Server',version,`scid=${scid}`,'log_level=info','tunnel_forward=true','audio=false','control=false','clipboard_autosync=false','power_on=false','cleanup=true','video_codec=h264',`video_bit_rate=${bitrate}`,`max_fps=${fps}`,'video_codec_options=i-frame-interval=1'];
+  return ['-s',serial,'shell',`CLASSPATH=${remote}`,'app_process','/','com.genymobile.scrcpy.Server',version,`scid=${scid}`,'log_level=info','tunnel_forward=true','audio=false','control=false','clipboard_autosync=false','power_on=false','stay_awake=true','cleanup=true','video_codec=h264',`video_bit_rate=${bitrate}`,`max_fps=${fps}`,'video_codec_options=i-frame-interval=1'];
 }
-export function createPhoneManager({dataDir,mediaEnginePath=fileURLToPath(new URL('../../tools/tms-kms-media',import.meta.url)),displayProvider=null,systemScrcpyRoot=resolveScrcpyRoot(),runner=execute,spawnFn=spawn,connectFn=net.createConnection,logger=null,initialFps=SCRCPY_MAX_FPS}={}){
+export function createPhoneManager({dataDir,mediaEnginePath=fileURLToPath(new URL('../../tools/tms-kms-media',import.meta.url)),displayProvider=null,systemScrcpyRoot=resolveScrcpyRoot(),runner=execute,spawnFn=spawn,connectFn=net.createConnection,streamConnectFn=net.createConnection,logger=null,initialFps=SCRCPY_MAX_FPS}={}){
   const file=dataDir?path.join(dataDir,'android-scene.json'):null;
   let settings={...DEFAULTS};try{if(file&&fs.existsSync(file)){const saved=JSON.parse(fs.readFileSync(file,'utf8'));if(saved.bitrate===12000000)saved.bitrate=DEFAULT_SCRCPY_BITRATE;settings=normalizePhone(saved);}}catch{}
   const adb=path.join(systemScrcpyRoot,'adb'),serverFile=path.join(systemScrcpyRoot,'scrcpy-server'),scrcpyClient=path.join(systemScrcpyRoot,'scrcpy');
@@ -107,6 +107,8 @@ export function createPhoneManager({dataDir,mediaEnginePath=fileURLToPath(new UR
   let startRequest=0;
   let active=null;
   let standbyPreview=null;
+  let streamEngine=null;
+  let streamPublisher=null;
   const listeners=new Set();
   const persist=()=>{if(file){fs.mkdirSync(path.dirname(file),{recursive:true});fs.writeFileSync(file+'.tmp',JSON.stringify(settings),{mode:0o600});fs.renameSync(file+'.tmp',file);}};
   const command=(args)=>runner(adb,args,{timeout:15000,maxBuffer:2*1024*1024});
@@ -144,14 +146,15 @@ export function createPhoneManager({dataDir,mediaEnginePath=fileURLToPath(new UR
     session.stopping=true;
     clearTimeout(session.retry);clearTimeout(session.firstTimer);session.retry=session.firstTimer=null;
     if(session.done)return session.done;
-    const oldServer=session.server,oldDecoder=session.decoder,oldAudioForwarder=session.audioForwarder,oldSocket=session.videoSocket,oldPort=session.port,oldRemote=session.remote,oldSerial=session.serial;
-    session.server=session.decoder=session.audioForwarder=session.videoSocket=session.port=session.remote=null;
+    const oldServer=session.server,oldDecoder=session.decoder,oldAudioForwarder=session.audioForwarder,oldSocket=session.videoSocket,oldVideoInput=session.videoInput,oldPort=session.port,oldRemote=session.remote,oldSerial=session.serial;
+    session.server=session.decoder=session.audioForwarder=session.videoSocket=session.videoInput=session.port=session.remote=null;
     oldSocket?.destroy();
-    oldDecoder?.stdin?.end();
+    oldVideoInput?.destroy?.();
+    if(session.ownsDecoder!==false)oldDecoder?.stdin?.end();
     session.sequence=0;session.videoWidth=0;session.videoHeight=0;session.measuredFps=0;session.sourceFpsValue=0;session.screenFpsValue=0;session.encodedFpsValue=0;session.previewFpsValue=0;session.droppedFrames=0;session.decodeFpsValue=0;session.repeatedFramesValue=0;session.capturePaused=false;
     session.done=(async()=>{
       await Promise.all([
-        oldDecoder?terminate(oldDecoder,2000,{sigterm:false}):Promise.resolve(),
+        session.ownsDecoder!==false&&oldDecoder?terminate(oldDecoder,2000,{sigterm:false}):Promise.resolve(),
         terminate(oldServer,1200),
         terminate(oldAudioForwarder,1200),
       ]);
@@ -162,8 +165,36 @@ export function createPhoneManager({dataDir,mediaEnginePath=fileURLToPath(new UR
     })();
     return session.done;
   }
+  async function stopStreamEngine(){
+    const engine=streamEngine;
+    streamEngine=null;streamPublisher=null;
+    if(!engine)return;
+    engine.stopping=true;
+    await terminate(engine.child,2500);
+    try{fs.rmSync(engine.inputPath,{force:true});}catch{}
+  }
+  async function stopAll(){
+    startRequest++;
+    const sessions=[active,standbyPreview].filter(Boolean);
+    active=null;standbyPreview=null;
+    await Promise.all([...sessions.map(cleanupSession),stopStreamEngine()]);
+    for(const listener of listeners)listener(null);listeners.clear();
+    return status();
+  }
   async function stop(preserveStartRequest=false){
     if(!preserveStartRequest)startRequest++;
+    if(streamEngine){
+      // While live, disconnecting the phone keeps the RTMP publisher and its
+      // black output running so the user can press Connect again.
+      const sessions=[active,standbyPreview].filter(Boolean);
+      active=null;standbyPreview=null;
+      await Promise.all(sessions.map(cleanupSession));
+      notify();
+      return status();
+    }
+    return stopAllWithRequest();
+  }
+  async function stopAllWithRequest(){
     const sessions=[active,standbyPreview].filter(Boolean);
     active=null;standbyPreview=null;
     await Promise.all(sessions.map(cleanupSession));
@@ -177,11 +208,116 @@ export function createPhoneManager({dataDir,mediaEnginePath=fileURLToPath(new UR
     if(standbyPreview===session)standbyPreview=null;
     void cleanupSession(session).then(()=>{if(active===session)notify();});
   }
-  async function launchSession({mode,fps,destination,onStatus,request,sessionSettings}){
+  function disconnectSession(session,message){
+    if(!session||session.stopping||session.state==='error'||session.state==='disconnected')return;
+    session.state='disconnected';
+    session.error=message||'Android disconnected — connect the phone again to resume in the live stream';
+    void cleanupSession(session).then(()=>{if(active===session)notify();});
+  }
+  function connectStreamInput(engine,session){
+    return new Promise((resolve,reject)=>{
+      let attempts=0,settled=false;
+      const tryConnect=()=>{
+        if(settled)return;
+        if(session.stopping||session.failed||engine.stopping||streamEngine!==engine){settled=true;reject(new Error('Android stream input was cancelled'));return;}
+        let connection;
+        try{connection=streamConnectFn(engine.inputPath);}catch(cause){settled=true;reject(cause);return;}
+        let attemptDone=false;
+        const retry=(cause)=>{
+          if(attemptDone||settled)return;attemptDone=true;
+          connection?.removeListener?.('connect',connected);
+          connection?.removeListener?.('error',retry);
+          connection?.destroy?.();
+          if(++attempts>=400){settled=true;reject(cause||new Error('Android stream media engine input is unavailable'));return;}
+          setTimeout(tryConnect,20).unref?.();
+        };
+        const connected=()=>{
+          if(attemptDone||settled)return;attemptDone=true;
+          connection.removeListener?.('error',retry);
+          settled=true;resolve(connection);
+        };
+        connection.once?.('connect',connected);
+        connection.once?.('error',retry);
+      };
+      tryConnect();
+    });
+  }
+  function handleStreamReport(engine,report){
+    engine.lastReport=report;
+    const connected=report.androidConnected!==undefined?report.androidConnected===true:Number(report.captured)>0;
+    const session=active;
+    if(session&&session.mode==='stream'&&!session.stopping){
+      session.measuredFps=Number(report.compositedFps)||0;session.sourceFpsValue=Number(report.sourceFps)||0;
+      session.decodeFpsValue=Number(report.decodedFps)||0;session.repeatedFramesValue=Number(report.androidRepeated)||0;session.capturePaused=report.capturePaused===true;
+      session.screenFpsValue=Number(report.screenSampleFps)||0;session.encodedFpsValue=Number(report.encodedFps)||0;
+      session.previewFpsValue=Number(report.previewFps)||0;session.droppedFrames=Number(report.dropped)||0;
+      if(connected){
+        session.sequence=Number(report.captured)||session.sequence;
+        const reportedWidth=Number(report.sourceWidth)||session.videoWidth;
+        const reportedHeight=Number(report.sourceHeight)||session.videoHeight;
+        if(reportedWidth>0&&reportedHeight>0){
+          session.videoWidth=reportedWidth;session.videoHeight=reportedHeight;
+          if(session===active){
+            const layoutAspect=settings.width/settings.height;
+            const videoAspect=session.videoWidth/session.videoHeight;
+            if(Math.abs(layoutAspect-videoAspect)>0.01){
+              const fitted=autoFitAndroidLayout(settings,session.videoWidth,session.videoHeight);
+              if(fitted.x!==settings.x||fitted.y!==settings.y||fitted.width!==settings.width||fitted.height!==settings.height){
+                settings=fitted;persist();applyAndroidLayout(settings);
+              }
+            }
+          }
+        }
+        if(session.sequence>0){session.state='ready';session.error=null;clearTimeout(session.firstTimer);}
+      }
+      if(session===active)notify();
+    }
+    streamPublisher?.onStatus?.(report);
+  }
+  function startStreamEngine({display, fps, destination, onStatus, sessionSettings}){
+    const runtime=process.env.XDG_RUNTIME_DIR;
+    const uid=typeof process.getuid==='function'?process.getuid():0;
+    const inputPath=path.join(typeof runtime==='string'&&path.isAbsolute(runtime)?runtime:'/tmp',`tms-android-stream-${uid}-${crypto.randomBytes(4).toString('hex')}.sock`);
+    const env=mediaRuntimeEnv();
+    env.TMS_ANDROID_INPUT_SOCKET=inputPath;
+    env.TMS_KMS_OVERLAY_SOCKET_TAKEOVER='1';
+    const child=spawnFn(mediaEnginePath,['--android-run',display,String(fps),String(sessionSettings.x),String(sessionSettings.y),String(sessionSettings.width),String(sessionSettings.height)],{stdio:['ignore','pipe','pipe','pipe'],env});
+    const engine={child,inputPath,stopping:false,error:'',stderrTail:'',lastReport:null};
+    streamEngine=engine;streamPublisher={engine,onStatus};
+    if(destination)child.stdout.pipe(destination,{end:false});
+    else child.stdout?.resume();
+    let pending='',stderrText='';
+    child.stderr?.setEncoding('utf8');
+    child.stderr?.on('data',chunk=>{stderrText=(stderrText+chunk).slice(-4000);logger?.debug('Android DRM/KMS media engine',{message:String(chunk).trim().slice(-400)});});
+    child.stdio?.[3]?.setEncoding('utf8');
+    child.stdio?.[3]?.on('data',chunk=>{
+      if(engine.stopping)return;
+      pending+=chunk;if(pending.length>16384)pending=pending.slice(-8192);
+      let newline;
+      while((newline=pending.indexOf('\n'))>=0){
+        const line=pending.slice(0,newline);pending=pending.slice(newline+1);
+        try{
+          const report=JSON.parse(line);if(report?.type!=='media')continue;
+          handleStreamReport(engine,report);
+        }catch(cause){logger?.warn('invalid Android media status event',{message:cause.message});}
+      }
+    });
+    const failed=(message)=>{
+      if(engine.stopping||streamEngine!==engine)return;
+      engine.error=message||stderrText.trim()||'Native Android media engine stopped';
+      const session=active;
+      if(session&&session.mode==='stream'&&!session.stopping)fail(session,engine.error);
+      else notify();
+    };
+    child.on('error',cause=>failed(cause.message));
+    child.once('close',(code,signal)=>{if(engine.stopping)return;failed(stderrText.trim()||`Native Android media engine exited (${code??signal??'unknown'})`);});
+    return engine;
+  }
+  async function launchSession({mode,fps,destination,onStatus,request,sessionSettings,engine=null}){
     const session={
       mode,fps,destination,onStatus,state:'connecting',error:null,failed:false,stopping:false,
-      displayId,serial:sessionSettings.serial,
-      server:null,decoder:null,audioForwarder:null,videoSocket:null,port:null,remote:null,retry:null,firstTimer:null,
+      displayId,serial:sessionSettings.serial,ownsDecoder:mode!=='stream',engine,
+      server:null,decoder:null,audioForwarder:null,videoSocket:null,videoInput:null,port:null,remote:null,retry:null,firstTimer:null,
       videoWidth:0,videoHeight:0,sequence:0,measuredFps:0,sourceFpsValue:0,decodeFpsValue:0,
       repeatedFramesValue:0,capturePaused:false,screenFpsValue:0,encodedFpsValue:0,previewFpsValue:0,droppedFrames:0,
     };
@@ -193,8 +329,6 @@ export function createPhoneManager({dataDir,mediaEnginePath=fileURLToPath(new UR
       if(!device)throw new Error('Connect an Android device with USB debugging enabled, then refresh devices');
       if(device.state!=='device')throw new Error('Authorize USB debugging on the Android device first');
       settings.serial=device.serial;session.serial=device.serial;persist();
-      // A sleeping Android display produces no encoder frames. Wake it before
-      // connecting so scrcpy can immediately deliver the live screen.
       await command(['-s',device.serial,'shell','input','keyevent','KEYCODE_WAKEUP']).catch(()=>{});
       if(request!==startRequest)return status();
       const scid=crypto.randomBytes(4).readUInt32BE()&0x7fffffff;
@@ -210,10 +344,9 @@ export function createPhoneManager({dataDir,mediaEnginePath=fileURLToPath(new UR
       session.server=server;
       let tail='';
       const log=chunk=>{tail=(tail+String(chunk)).slice(-6000);};server.stdout.on('data',log);server.stderr.on('data',log);
-      server.on('error',cause=>fail(session,cause.message));
-      server.once('close',()=>fail(session,tail.trim().split('\n').slice(-5).join('\n')||'Android screen disconnected'));
-      // Let scrcpy play Android output audio to the system sink. TMS captures
-      // that sink's monitor source through its native audio service.
+      const lost=(message)=>mode==='stream'?disconnectSession(session,message):fail(session,message);
+      server.on('error',cause=>lost(cause.message));
+      server.once('close',()=>lost(tail.trim().split('\n').slice(-5).join('\n')||'Android screen disconnected'));
       const audioForwarder=spawnFn(scrcpyClient,['--serial',sessionSettings.serial,'--no-video','--no-control','--audio-source=output'],{stdio:['ignore','ignore','pipe'],env:{...process.env,PATH:`${path.dirname(scrcpyClient)}:${process.env.PATH||''}`}});
       session.audioForwarder=audioForwarder;
       let audioTail='';
@@ -222,95 +355,108 @@ export function createPhoneManager({dataDir,mediaEnginePath=fileURLToPath(new UR
       audioForwarder.once('close',(code,signal)=>{if(session.audioForwarder===audioForwarder){session.audioForwarder=null;if(code!==0)logger?.warn('Android audio forwarding stopped',{code,signal,message:audioTail.trim().split('\n').slice(-5).join('\n')||undefined});}});
       session.firstTimer=setTimeout(()=>{
         logger?.warn('Android screen capture timed out',{message:tail.trim().split('\n').slice(-5).join('\n')||undefined});
-        fail(session,'No Android video received. The device may not support this bitrate; select a lower bitrate and reconnect.');
+        lost('No Android video received. The device may not support this bitrate; select a lower bitrate and reconnect.');
       },20000);
-      const env=mediaRuntimeEnv();if(mode==='stream')env.TMS_KMS_OVERLAY_SOCKET_TAKEOVER='1';
-      const decoder=spawnFn(mediaEnginePath,[mode==='stream'?'--android-run':'--android-preview',session.displayId,String(targetFps),String(sessionSettings.x),String(sessionSettings.y),String(sessionSettings.width),String(sessionSettings.height)],{stdio:['pipe',mode==='stream'?'pipe':'ignore','pipe','pipe'],env});
-      session.decoder=decoder;
-      const native=decoder;let mediaPending='',decodeError='';
-      if(destination&&mode==='stream')native.stdout.pipe(destination,{end:false});
-      else native.stdout?.resume();
-      native.stderr?.setEncoding('utf8');
-      native.stderr?.on('data',chunk=>{decodeError=(decodeError+chunk).slice(-4000);logger?.debug('Android DRM/KMS media engine',{message:String(chunk).trim().slice(-400)});});
-      native.stdio?.[3]?.setEncoding('utf8');
-      native.stdio?.[3]?.on('data',chunk=>{
-        if(session.stopping)return;
-        mediaPending+=chunk;if(mediaPending.length>16384)mediaPending=mediaPending.slice(-8192);
-        let newline;
-        while((newline=mediaPending.indexOf('\n'))>=0){
-          const line=mediaPending.slice(0,newline);mediaPending=mediaPending.slice(newline+1);
-          try{
-            const report=JSON.parse(line);if(report?.type!=='media')continue;
-            session.sequence=Number(report.captured)||0;
-            const reportedWidth=Number(report.sourceWidth)||session.videoWidth;
-            const reportedHeight=Number(report.sourceHeight)||session.videoHeight;
-            if(reportedWidth>0&&reportedHeight>0){
-              session.videoWidth=reportedWidth;session.videoHeight=reportedHeight;
-              if(session===active){
-                const layoutAspect=settings.width/settings.height;
-                const videoAspect=session.videoWidth/session.videoHeight;
-                if(Math.abs(layoutAspect-videoAspect)>0.01){
-                  const fitted=autoFitAndroidLayout(settings,session.videoWidth,session.videoHeight);
-                  if(fitted.x!==settings.x||fitted.y!==settings.y||fitted.width!==settings.width||fitted.height!==settings.height){
-                    settings=fitted;persist();applyAndroidLayout(settings);
+      let native=null,sink=null;
+      if(mode==='stream'){
+        if(!engine)throw new Error('Android streaming engine is unavailable');
+        session.decoder=engine.child;
+        let mediaError='';
+        try{session.videoInput=await connectStreamInput(engine,session);}
+        catch(cause){throw new Error(`Android streaming input unavailable: ${cause.message}`);}
+        if(request!==startRequest){disconnectSession(session,'Android connection was replaced');return status();}
+        const input=session.videoInput;
+        input.on?.('error',cause=>disconnectSession(session,`Android stream input failed: ${cause.message}`));
+        input.on?.('close',()=>{if(!session.stopping)disconnectSession(session,'Android stream input closed');});
+        sink=input;
+      }else{
+        const env=mediaRuntimeEnv();
+        const decoder=spawnFn(mediaEnginePath,['--android-preview',session.displayId,String(targetFps),String(sessionSettings.x),String(sessionSettings.y),String(sessionSettings.width),String(sessionSettings.height)],{stdio:['pipe','ignore','pipe','pipe'],env});
+        session.decoder=decoder;native=decoder;sink=decoder.stdin;
+        native.stdout?.resume();
+        let mediaPending='',decodeError='';
+        native.stderr?.setEncoding('utf8');
+        native.stderr?.on('data',chunk=>{decodeError=(decodeError+chunk).slice(-4000);logger?.debug('Android DRM/KMS media engine',{message:String(chunk).trim().slice(-400)});});
+        native.stdio?.[3]?.setEncoding('utf8');
+        native.stdio?.[3]?.on('data',chunk=>{
+          if(session.stopping)return;
+          mediaPending+=chunk;if(mediaPending.length>16384)mediaPending=mediaPending.slice(-8192);
+          let newline;
+          while((newline=mediaPending.indexOf('\n'))>=0){
+            const line=mediaPending.slice(0,newline);mediaPending=mediaPending.slice(newline+1);
+            try{
+              const report=JSON.parse(line);if(report?.type!=='media')continue;
+              session.sequence=Number(report.captured)||0;
+              const reportedWidth=Number(report.sourceWidth)||session.videoWidth;
+              const reportedHeight=Number(report.sourceHeight)||session.videoHeight;
+              if(reportedWidth>0&&reportedHeight>0){
+                session.videoWidth=reportedWidth;session.videoHeight=reportedHeight;
+                if(session===active){
+                  const layoutAspect=settings.width/settings.height;
+                  const videoAspect=session.videoWidth/session.videoHeight;
+                  if(Math.abs(layoutAspect-videoAspect)>0.01){
+                    const fitted=autoFitAndroidLayout(settings,session.videoWidth,session.videoHeight);
+                    if(fitted.x!==settings.x||fitted.y!==settings.y||fitted.width!==settings.width||fitted.height!==settings.height){
+                      settings=fitted;persist();applyAndroidLayout(settings);
+                    }
                   }
                 }
               }
-            }
-            session.measuredFps=Number(report.compositedFps)||0;session.sourceFpsValue=Number(report.sourceFps)||0;
-            session.decodeFpsValue=Number(report.decodedFps)||0;session.repeatedFramesValue=Number(report.androidRepeated)||0;session.capturePaused=report.capturePaused===true;
-            session.screenFpsValue=Number(report.screenSampleFps)||0;session.encodedFpsValue=Number(report.encodedFps)||0;
-            session.previewFpsValue=Number(report.previewFps)||0;session.droppedFrames=Number(report.dropped)||0;
-            if(session===active){
-              onStatus?.(report);
-              if(session.sequence>0){session.state='ready';session.error=null;clearTimeout(session.firstTimer);}
-              notify();
-              if(report.state==='failed')fail(session,decodeError.trim()||'Native Android H.264 decoder failed');
-            }else if(report.state==='failed'){
-              fail(session,decodeError.trim()||'Native Android H.264 decoder failed');
-            }
-          }catch(cause){logger?.warn('invalid Android media status event',{message:cause.message});}
-        }
-      });
-      native.on('error',cause=>fail(session,cause.message));
-      native.once('close',(code,signal)=>{
-        if(session.stopping||session.failed)return;
-        if(session.state!=='off')fail(session,decodeError.trim()||`Native Android media engine exited (${code??signal??'unknown'})`);
-      });
+              session.measuredFps=Number(report.compositedFps)||0;session.sourceFpsValue=Number(report.sourceFps)||0;
+              session.decodeFpsValue=Number(report.decodedFps)||0;session.repeatedFramesValue=Number(report.androidRepeated)||0;session.capturePaused=report.capturePaused===true;
+              session.screenFpsValue=Number(report.screenSampleFps)||0;session.encodedFpsValue=Number(report.encodedFps)||0;
+              session.previewFpsValue=Number(report.previewFps)||0;session.droppedFrames=Number(report.dropped)||0;
+              if(session===active){
+                onStatus?.(report);
+                if(session.sequence>0){session.state='ready';session.error=null;clearTimeout(session.firstTimer);}
+                notify();
+                if(report.state==='failed')fail(session,decodeError.trim()||'Native Android H.264 decoder failed');
+              }else if(report.state==='failed'){
+                fail(session,decodeError.trim()||'Native Android H.264 decoder failed');
+              }
+            }catch(cause){logger?.warn('invalid Android media status event',{message:cause.message});}
+          }
+        });
+        native.on('error',cause=>fail(session,cause.message));
+        native.once('close',(code,signal)=>{
+          if(session.stopping||session.failed)return;
+          if(session.state!=='off')fail(session,decodeError.trim()||`Native Android media engine exited (${code??signal??'unknown'})`);
+        });
+      }
       let receivedVideo=false,connecting=false;
       const connectVideo=()=>{
-        if(session.stopping||session.state==='off'||session.state==='error'||connecting)return;
+        if(session.stopping||session.state==='off'||session.state==='error'||session.state==='disconnected'||connecting)return;
         connecting=true;
         const socket=connectFn({host:'127.0.0.1',port:assigned});session.videoSocket=socket;
         socket.on('data',chunk=>{
           if(session.stopping)return;
           receivedVideo=true;
-          if(!native.stdin||native.stdin.destroyed){fail(session,'Native Android media input closed');return;}
-          if(!native.stdin.write(chunk))socket.pause();
+          if(!sink||sink.destroyed){lost('Android video pipeline input closed');return;}
+          if(!sink.write(chunk))socket.pause();
         });
         socket.once('connect',()=>{if(!session.stopping&&session.state==='connecting')session.state='connecting';});
         const retryConnection=()=>{
           if(session.stopping)return;
           if(session.videoSocket===socket)session.videoSocket=null;
           connecting=false;
-          if(receivedVideo){if(session.state!=='off'&&session.state!=='error')fail(session,'Android video connection closed');return;}
-          if(session.state==='off'||session.state==='error')return;
-          // adb forward accepts the TCP socket before scrcpy-server is
-          // listening on the device and closes it immediately. Retry until
-          // the real server connection carries video bytes.
+          if(receivedVideo){if(session.state!=='off'&&session.state!=='error'&&session.state!=='disconnected')lost('Android video connection closed');return;}
+          if(session.state==='off'||session.state==='error'||session.state==='disconnected')return;
           if(!session.retry)session.retry=setTimeout(()=>{session.retry=null;connectVideo();},100);
         };
         socket.once('error',cause=>{
           if(session.stopping)return;
-          if(receivedVideo)fail(session,`scrcpy video connection failed: ${cause.message}`);
+          if(receivedVideo)lost(`scrcpy video connection failed: ${cause.message}`);
           else retryConnection();
         });
         socket.once('close',retryConnection);
       };
       connectVideo();
-      native.stdin?.on('error',()=>{if(!session.stopping)fail(session,'Native Android media input closed');});
-      native.stdin?.on('drain',()=>{if(!session.stopping)session.videoSocket?.resume();});
-    }catch(cause){fail(session,cause.message);}
+      sink?.on?.('error',()=>{if(!session.stopping)lost('Android media input closed');});
+      sink?.on?.('drain',()=>{if(!session.stopping)session.videoSocket?.resume();});
+    }catch(cause){
+      if(mode==='stream')disconnectSession(session,cause.message);
+      else fail(session,cause.message);
+    }
     return status();
   }
   async function start(patch={},runOptions={}){
@@ -327,6 +473,13 @@ export function createPhoneManager({dataDir,mediaEnginePath=fileURLToPath(new UR
     if(request!==startRequest)return status();
     if(typeof selectedDisplay!=='string'||!/^[0-9a-f]{16}$/.test(selectedDisplay))throw new ValidationError('No active DRM/KMS display is available for Android composition');
     if(!path.isAbsolute(mediaEnginePath))throw new ValidationError('Native DRM/KMS media engine path must be absolute');
+    if(streamEngine){
+      const previous=[active,standbyPreview].filter(Boolean);active=null;standbyPreview=null;
+      await Promise.all(previous.map(cleanupSession));
+      if(request!==startRequest)return status();
+      targetFps=runFps;settings=next;displayId=selectedDisplay;persist();applyAndroidLayout(settings);
+      return launchSession({mode:'stream',fps:runFps,destination:null,onStatus:streamPublisher?.onStatus,request,sessionSettings:{...settings},engine:streamEngine});
+    }
     await stop(true);if(request!==startRequest)return status();
     targetFps=runFps;settings=next;displayId=selectedDisplay;persist();applyAndroidLayout(settings);
     return launchSession({mode,fps:runFps,destination,onStatus,request,sessionSettings:{...settings}});
@@ -339,44 +492,44 @@ export function createPhoneManager({dataDir,mediaEnginePath=fileURLToPath(new UR
     const selectedDisplay=displayId??await displayProvider?.();
     if(typeof selectedDisplay!=='string'||!/^[0-9a-f]{16}$/.test(selectedDisplay))throw new ValidationError('No active DRM/KMS display is available for Android composition');
     if(!path.isAbsolute(mediaEnginePath))throw new ValidationError('Native DRM/KMS media engine path must be absolute');
+    if(streamEngine)await stopAll();
     const request=++startRequest;
     const next=normalizePhone({...settings});
-    // Keep the live scrcpy preview session running as a standby until the
-    // publisher has captured its first frame. Switching preview->stream used
-    // to disconnect scrcpy and blank TMA's preview for the whole reconnect.
     const heldPreview=active&&active.mode==='preview'&&['ready','connecting'].includes(active.state)?active:null;
     const hadPreview=Boolean(heldPreview);
     if(heldPreview){
       if(standbyPreview&&standbyPreview!==heldPreview)await cleanupSession(standbyPreview);
       active=null;standbyPreview=heldPreview;
     }else{
-      await stop(true);
+      const sessions=[active,standbyPreview].filter(Boolean);active=null;standbyPreview=null;
+      await Promise.all(sessions.map(cleanupSession));
     }
     if(request!==startRequest)return status();
     targetFps=fps;settings=next;displayId=selectedDisplay;persist();applyAndroidLayout(settings);
-    const streamSessionPromise=launchSession({mode:'stream',fps,destination,onStatus,request,sessionSettings:{...settings}});
-    await streamSessionPromise;
+    const engine=startStreamEngine({display:selectedDisplay,fps,destination,onStatus,sessionSettings:{...settings}});
+    await launchSession({mode:'stream',fps,destination,onStatus,request,sessionSettings:{...settings},engine});
     const streamSession=active;
     const restorePreview=async()=>{
       if(active===streamSession)active=null;
       if(streamSession)await cleanupSession(streamSession);
       if(standbyPreview){const oldStandby=standbyPreview;standbyPreview=null;await cleanupSession(oldStandby);}
-      if(hadPreview){await start({...settings,displayId:selectedDisplay},{mode:'preview',fps});}
+      await stopStreamEngine();
+      if(hadPreview)await start({...settings,displayId:selectedDisplay},{mode:'preview',fps});
     };
     const deadline=Date.now()+20000;
     while(Date.now()<deadline){
       if(streamSession&&active===streamSession&&streamSession.state==='ready'){
         if(standbyPreview){const oldStandby=standbyPreview;standbyPreview=null;void cleanupSession(oldStandby);}
-        return {child:streamSession.decoder,stop:async({resumePreview=true}={})=>{
-          if(active!==streamSession)return;
+        return {child:engine.child,stop:async({resumePreview=true}={})=>{
+          if(streamEngine!==engine)return;
           const expectedRequest=startRequest+1;
-          await stop();
+          await stopAll();
           if(startRequest!==expectedRequest)return;
           if(resumePreview)await start({...settings,displayId:selectedDisplay},{mode:'preview',fps});
         }};
       }
-      if(!streamSession||active!==streamSession||streamSession.state==='error'||streamSession.state==='off'){
-        const message=streamSession?.error||'Android native media engine stopped before producing a frame';
+      if(!streamSession||active!==streamSession||streamSession.state==='error'||streamSession.state==='off'||streamSession.state==='disconnected'){
+        const message=streamSession?.error||streamEngine?.error||'Android native media engine stopped before producing a frame';
         await restorePreview();
         throw new Error(message);
       }
@@ -385,5 +538,5 @@ export function createPhoneManager({dataDir,mediaEnginePath=fileURLToPath(new UR
     await restorePreview();
     throw new Error('Android VA-API media engine did not produce a frame within 20 seconds');
   }
-  return{status,devices,start,stop,startPublisher,async setFps(fps){if(!SUPPORTED_SCRCPY_FPS.includes(fps))throw new ValidationError('Android capture FPS must be 30 or 60');if(active?.mode==='stream')throw new ValidationError('Stop streaming before changing Android capture FPS');if(targetFps===fps)return status();targetFps=fps;if(active&&['ready','connecting'].includes(active.state))return start({...settings,displayId});return status();},async update(){if(updating||['ready','connecting'].includes(active?.state))throw new ValidationError('Disconnect Android before updating scrcpy');updating=true;try{return await updateScrcpy({root:systemScrcpyRoot,currentVersion:version(),supportedProtocolSeries:SCRCPY_VIDEO_PROTOCOL_SERIES});}catch(error){throw new ValidationError(error.message);}finally{updating=false;}},frame:()=>null,subscribe(listener){listeners.add(listener);return()=>listeners.delete(listener);},async configure(patch){const previous=settings;settings=normalizePhone(patch,settings);persist();applyAndroidLayout(settings);const mustRestart=('serial'in patch&&patch.serial!==previous.serial)||('bitrate'in patch&&patch.bitrate!==previous.bitrate);if(mustRestart&&active&&['ready','connecting'].includes(active.state))return start({...settings,displayId});return status();}};
+  return{status,devices,start,stop,startPublisher,async setFps(fps){if(!SUPPORTED_SCRCPY_FPS.includes(fps))throw new ValidationError('Android capture FPS must be 30 or 60');if(streamEngine||active?.mode==='stream')throw new ValidationError('Stop streaming before changing Android capture FPS');if(targetFps===fps)return status();targetFps=fps;if(active&&['ready','connecting'].includes(active.state))return start({...settings,displayId});return status();},async update(){if(updating||streamEngine||['ready','connecting'].includes(active?.state))throw new ValidationError('Disconnect Android before updating scrcpy');updating=true;try{return await updateScrcpy({root:systemScrcpyRoot,currentVersion:version(),supportedProtocolSeries:SCRCPY_VIDEO_PROTOCOL_SERIES});}catch(error){throw new ValidationError(error.message);}finally{updating=false;}},frame:()=>null,subscribe(listener){listeners.add(listener);return()=>listeners.delete(listener);},async configure(patch){const previous=settings;settings=normalizePhone(patch,settings);persist();applyAndroidLayout(settings);const mustRestart=('serial'in patch&&patch.serial!==previous.serial)||('bitrate'in patch&&patch.bitrate!==previous.bitrate);if(mustRestart&&active&&['ready','connecting'].includes(active.state))return start({...settings,displayId});return status();}};
 }

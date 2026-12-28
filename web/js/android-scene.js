@@ -33,7 +33,7 @@ export class AndroidScene {
     this.data=data;const active=data.state==='ready';this.connect.textContent=active||data.state==='connecting'?'Disconnect':'Connect';
     const captureActive=active||data.state==='connecting';
     if(captureActive!==this.captureActive){this.captureActive=captureActive;this.onCaptureState(captureActive);}
-    if(this.fpsMeta)this.fpsMeta.textContent=data.capturePaused?'Capture paused — session locked, inactive or unavailable. Output is black.':`Target ${data.requestedFps??30} · KMS ${Math.round(data.screenFps??0)} FPS · Android ${Math.round(data.androidFps??data.sourceFps??0)} FPS · composed ${Math.round(data.compositedFps??0)} FPS · encoded ${Math.round(data.encodedFps??0)} FPS · preview ${Math.round(data.previewFps??0)} FPS · dropped ${data.droppedFrames??0}`;
+    if(this.fpsMeta)this.fpsMeta.textContent=data.state==='disconnected'?'Android disconnected — stream is showing black. Click Connect to reconnect.':data.capturePaused?'Capture paused — session locked, inactive or unavailable. Output is black.':`Target ${data.requestedFps??30} · KMS ${Math.round(data.screenFps??0)} FPS · Android ${Math.round(data.androidFps??data.sourceFps??0)} FPS · composed ${Math.round(data.compositedFps??0)} FPS · encoded ${Math.round(data.encodedFps??0)} FPS · preview ${Math.round(data.previewFps??0)} FPS · dropped ${data.droppedFrames??0}`;
     if(data.error&&data.error!==this.lastError)this.onError(data.error);this.lastError=data.error;
     if(data.videoWidth&&data.videoHeight)this.editor.aspect=data.videoWidth/data.videoHeight;
     this.editor.setRect(data);

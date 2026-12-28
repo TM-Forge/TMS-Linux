@@ -7,6 +7,7 @@ struct tms_preview_socket {
   int fd;
   uint64_t retry_after_ns;
   uint64_t pending[TMS_PREVIEW_MAX_PENDING];
+  uint64_t pending_since[TMS_PREVIEW_MAX_PENDING];
   uint32_t pending_count;
   uint64_t presented, dropped;
   uint64_t last_presentation_ns;
