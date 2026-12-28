@@ -91,6 +91,7 @@ const state = {
     node: null,
   },
   streaming: false,
+  streamSource: null,
   qualityUpdating: false,
   sawError: false,
   recording: { state: 'idle', elapsedMs: 0, error: null, warning: null, file: null, audio: true },
@@ -214,11 +215,12 @@ function updateStartButton() {
   el.startBtn.textContent = state.streaming ? 'Stop stream' : 'Start stream';
   el.startBtn.classList.toggle('live', state.streaming);
 
-  const locked = state.streaming || recordingBusy || state.qualityUpdating || ['starting', 'stopping'].includes(el.statePill.dataset.state);
+  const pillBusy = ['starting', 'stopping'].includes(el.statePill.dataset.state);
+  const locked = state.streaming || recordingBusy || state.qualityUpdating || pillBusy;
   const phoneState = androidScene.data?.state;
   const canReconnect = state.streaming && el.sceneSelect.value === 'android' &&
     !['ready', 'connecting'].includes(phoneState);
-  el.sceneSelect.disabled = locked;
+  el.sceneSelect.disabled = recordingBusy || state.qualityUpdating || pillBusy;
   androidScene.connect.disabled = (locked && !canReconnect) || androidScene.connecting || androidScene.updating || androidScene.data?.updating;
   androidScene.updateButton.disabled = locked || androidScene.updating || androidScene.data?.updating || ['ready', 'connecting'].includes(androidScene.data?.state);
   androidScene.device.disabled = locked;
@@ -297,8 +299,11 @@ function renderCaptureMeta() {
 // path; the media engine passes the compositor DMA-BUF directly to TMA.
 let nativePreviewBounds = '';
 function updateNativePreviewBounds() {
-  const androidVisible = el.sceneSelect.value === 'android' && androidScene?.hasFrame;
-  const visible = (state.capture.active && el.sceneSelect.value !== 'android' || androidVisible) &&
+  const liveSource = state.streaming ? state.streamSource : null;
+  const androidMode = el.sceneSelect.value === 'android';
+  const androidVisible = androidMode && (androidScene?.hasFrame || liveSource === 'android');
+  const screenVisible = !androidMode && (state.capture.active || liveSource === 'screen');
+  const visible = (screenVisible || androidVisible) &&
     el.previewFrame.classList.contains('on');
   let rect = visible ? el.previewFrame.getBoundingClientRect() : null;
   // Hide instead of scaling a partially clipped surface over nearby controls.
@@ -815,6 +820,9 @@ async function stopStream(reason = 'requested') {
   ]);
   await pollTts();
   setState('idle', 'IDLE');
+  state.streamSource = null;
+  updateSceneUI();
+  setTimeout(() => { void refreshDisplays(); }, 350);
   if (reason === 'requested') notice('Stream and TTS stopped.');
   
 }
@@ -824,7 +832,15 @@ async function stopStream(reason = 'requested') {
 function updateStatus(status) {
   if (!status) return;
   const pillState = status.state ?? 'idle';
+  const wasStreaming = state.streaming;
+  const previousSource = state.streamSource;
   state.streaming = isStreamActive(pillState);
+  state.streamSource = state.streaming && ['screen', 'android'].includes(status.source) ? status.source : null;
+  if (state.streamSource && el.sceneSelect.value !== state.streamSource) el.sceneSelect.value = state.streamSource;
+  if (state.streaming && state.streamSource && el.previewFrame && el.preview.width === 0) {
+    el.preview.width = preset().width;
+    el.preview.height = preset().height;
+  }
   updateStartButton();
   if (pillState === 'live') setState('live', 'LIVE');
   else if (pillState === 'starting') setState('starting', 'STARTING');
@@ -850,9 +866,13 @@ function updateStatus(status) {
   if (status.state === 'error' && status.error && !state.sawError) {
     state.sawError = true;
     state.streaming = false;
+    state.streamSource = null;
     notice(status.error.message ?? 'The stream failed.', 'err');
     
     updateStartButton();
+  }
+  if (state.streamSource !== previousSource || state.streaming !== wasStreaming) {
+    updateSceneUI();
   }
 }
 
@@ -1087,19 +1107,27 @@ function hasVideoSource() {
   return el.sceneSelect.value === 'android' ? androidScene.data?.state === 'ready' && Boolean(androidScene.hasFrame) : state.capture.active && state.capture.hasFrame && el.preview.width > 0;
 }
 function updateSceneUI() {
-  const nativeOverlaysWanted = state.capture.active || state.capture.starting || androidScene.captureActive;
+  const liveSource = state.streaming ? state.streamSource : null;
+  const nativeOverlaysWanted = state.capture.active || state.capture.starting || androidScene.captureActive || state.streaming;
   if (webOverlay && webOverlay.nativeCaptureEnabled !== Boolean(nativeOverlaysWanted)) {
     if (nativeOverlaysWanted) webOverlay.startNativeCapture();
     else webOverlay.stopNativeCapture();
   }
   const android = el.sceneSelect.value === 'android';
+  const screenOn = state.capture.active || liveSource === 'screen';
+  const androidOn = androidScene.hasFrame || liveSource === 'android';
+  const previewOn = android ? androidOn : screenOn;
+  if (previewOn && el.preview.width === 0) {
+    el.preview.width = preset().width;
+    el.preview.height = preset().height;
+  }
   document.getElementById('androidControls').hidden = !android;
   el.screenControls.hidden = android;
   el.previewFrame.classList.toggle('android-source', android);
-  el.previewFrame.classList.toggle('phone-on', android && androidScene.hasFrame);
-  el.previewFrame.classList.toggle('on', android ? androidScene.hasFrame : state.capture.active);
+  el.previewFrame.classList.toggle('phone-on', android && androidOn);
+  el.previewFrame.classList.toggle('on', previewOn);
   updateNativePreviewBounds();
-  androidScene.layer.hidden = !android || !androidScene.hasFrame;
+  androidScene.layer.hidden = !android || !androidOn;
   const recordingBusy = isRecordingActive();
   el.captureBtn.textContent = state.capture.starting ? 'Starting…' : state.capture.active ? 'Stop capture' : 'Capture screen';
   el.captureBtn.disabled = recordingBusy || state.capture.starting || (!state.capture.active && !state.capture.displays.length);
@@ -1121,7 +1149,31 @@ const androidScene = new AndroidScene({
 androidScene.connect.addEventListener('click', () => {
   void ensureWebOverlay().catch((error) => notice(`Overlay could not load: ${error.message}`, 'err'));
 });
-el.sceneSelect.addEventListener('change', () => { if (el.sceneSelect.value === 'android' && state.capture.active) stopCapture(); updateSceneUI(); if (el.sceneSelect.value === 'android') androidScene.refreshDevices(); });
+el.sceneSelect.addEventListener('change', async () => {
+  const nextSource = el.sceneSelect.value;
+  if (state.streaming) {
+    const previousSource = state.streamSource || (nextSource === 'android' ? 'screen' : 'android');
+    updateStartButton();
+    updateSceneUI();
+    try {
+      notice(nextSource === 'android' ? 'Switching live source to Android…' : 'Switching live source to computer screen…');
+      const status = await api('/api/stream/source', { method: 'POST', body: { source: nextSource } });
+      updateStatus(status);
+      updateSceneUI();
+      if (nextSource === 'android') androidScene.refreshDevices();
+      notice(nextSource === 'android' ? 'Live source: Android phone.' : 'Live source: computer screen.', 'ok');
+    } catch (err) {
+      el.sceneSelect.value = previousSource;
+      state.streamSource = previousSource;
+      updateSceneUI();
+      notice(err.message, 'err');
+    }
+    return;
+  }
+  if (nextSource === 'android' && state.capture.active) stopCapture();
+  updateSceneUI();
+  if (nextSource === 'android') androidScene.refreshDevices();
+});
 window.addEventListener('pagehide', () => { overlayPageClosing = true; webOverlay?.close(); androidScene.close(); });
 initDropdowns();
 loadMicrophoneSources();

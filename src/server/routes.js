@@ -344,6 +344,14 @@ export function createApiRouter({ config, logger, stream, ffmpeg = null, overlay
     return { status: 201, body: status };
   });
 
+  router.post('/api/stream/source', async ({ body }) => {
+    assertKnownKeys(body, new Set(['source']), 'Stream source');
+    if (!['screen', 'android'].includes(body.source)) {
+      throw new ValidationError('Source must be screen or android');
+    }
+    return stream.setSource(body.source);
+  });
+
   router.post('/api/stream/stop', async () => {
     tiktokGateway?.stop();
     const status = await stream.stop('requested');

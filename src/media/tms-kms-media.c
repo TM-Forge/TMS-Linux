@@ -49,7 +49,11 @@
 #endif
 
 static volatile sig_atomic_t stopping;
+static volatile sig_atomic_t source_screen_requested;
+static volatile sig_atomic_t source_android_requested;
 static void stop_signal(int signal_number) { (void)signal_number; stopping = 1; }
+static void source_screen_signal(int signal_number) { (void)signal_number; source_screen_requested = 1; }
+static void source_android_signal(int signal_number) { (void)signal_number; source_android_requested = 1; }
 
 static int install_stop_signals(void) {
   struct sigaction action;
@@ -720,6 +724,7 @@ struct android_media_context {
   bool preview_only;
   bool persistent_input;
   bool blackout;
+  bool android_mode;
   int input_listener, input_client;
   char input_path[sizeof(((struct sockaddr_un *)0)->sun_path)];
   char render_node[128];
@@ -757,7 +762,7 @@ static int emit_android_frame(struct android_media_context *context,
     if (encode_filtered(p, context->error, sizeof(context->error)) != 0)
       return -1;
   }
-  report_status(p, "running", false);
+  report_status(p, "running", p->captured == 1);
   return 0;
 }
 
@@ -773,9 +778,31 @@ static int compose_black_frame(struct android_media_context *context) {
   return encoded;
 }
 
+static int compose_screen_frame(struct android_media_context *context) {
+  struct media_pipeline *p = &context->pipeline;
+  struct tms_kms_capture capture;
+  struct tms_gpu_frame gpu = {.fd = -1};
+  memset(&capture, 0, sizeof(capture));
+  for (size_t i = 0; i < TMS_KMS_MAX_FDS; i++) capture.fds[i] = -1;
+  const int capture_result = tms_kms_session_capture(&context->kms_session, &capture,
+          context->error, sizeof(context->error));
+  if (capture_result < 0) return -1;
+  if (capture_result == TMS_KMS_CAPTURE_OK) p->sampled++;
+  else capture.response.monotonic_ns = monotonic_ns();
+  const int rendered = render_capture_layers(
+      p, context->compositor, &capture, NULL, NULL, 0, true, &gpu,
+      context->error, sizeof(context->error));
+  tms_kms_capture_close(&capture);
+  if (rendered != 0) return -1;
+  const int encoded = emit_android_frame(context, &gpu);
+  tms_gpu_frame_close(&gpu);
+  return encoded;
+}
+
 static int compose_android_frame(void *opaque, const AVFrame *decoded) {
   struct android_media_context *context = opaque;
   struct media_pipeline *p = &context->pipeline;
+  if (!context->android_mode) return compose_screen_frame(context);
   if (context->blackout || !decoded) return compose_black_frame(context);
   struct tms_kms_capture capture;
   struct tms_owned_gpu_layer layer;
@@ -1053,9 +1080,12 @@ static int run_android_media(uint64_t display_id, int fps, uint32_t x,
     .x = x, .y = y, .width = width, .height = height,
     .preview_only = preview_only,
     .blackout = true,
+    .android_mode = true,
     .input_listener = -1,
     .input_client = -1,
   };
+  const char *source_mode_env = getenv("TMS_SOURCE_MODE");
+  context.android_mode = !(source_mode_env && strcmp(source_mode_env, "screen") == 0);
   struct media_pipeline *p = &context.pipeline;
   const char *status_fd = getenv("TMS_MEDIA_STATUS_FD");
   if (status_fd && *status_fd) {
@@ -1136,6 +1166,21 @@ static int run_android_media(uint64_t display_id, int fps, uint32_t x,
              "Cannot install stop signal handlers: %s", strerror(errno));
     goto done;
   }
+  struct sigaction mode_action;
+  memset(&mode_action, 0, sizeof(mode_action));
+  sigemptyset(&mode_action.sa_mask);
+  mode_action.sa_handler = source_screen_signal;
+  if (sigaction(SIGUSR1, &mode_action, NULL) != 0) {
+    snprintf(context.error, sizeof(context.error),
+             "Cannot install source switch handler: %s", strerror(errno));
+    goto done;
+  }
+  mode_action.sa_handler = source_android_signal;
+  if (sigaction(SIGUSR2, &mode_action, NULL) != 0) {
+    snprintf(context.error, sizeof(context.error),
+             "Cannot install source switch handler: %s", strerror(errno));
+    goto done;
+  }
   report_status(p, "running", true);
   uint8_t input[65536];
   struct tms_frame_clock output_clock;
@@ -1147,6 +1192,22 @@ static int run_android_media(uint64_t display_id, int fps, uint32_t x,
     if (!preview_only && tms_output_queue_drain(&p->output, STDOUT_FILENO) != 0) {
       set_error(context.error, sizeof(context.error), "Encoded video output closed");
       goto done;
+    }
+    if (source_screen_requested) {
+      source_screen_requested = 0;
+      source_android_requested = 0;
+      if (context.android_mode) {
+        context.android_mode = false;
+        report_status(p, "running", true);
+      }
+    }
+    if (source_android_requested) {
+      source_android_requested = 0;
+      source_screen_requested = 0;
+      if (!context.android_mode) {
+        context.android_mode = true;
+        report_status(p, "running", true);
+      }
     }
     uint64_t now = monotonic_ns();
     if (now >= output_clock.next_ns) {

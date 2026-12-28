@@ -111,6 +111,65 @@ test('Android live stays running black when the phone disconnects and reconnects
   assert.equal(engine.c.exitCode,0,'stopping the stream closes the persistent engine');
  }finally{m.stop();fs.rmSync(systemRoot,{recursive:true,force:true});}
 });
+
+test('Live source switches between screen and phone and remembers landscape/portrait layouts across reopen', async()=>{
+ const calls=[],children=[],signals=[],sockets=[],streamInputs=[];
+ const systemRoot=fs.mkdtempSync(path.join(os.tmpdir(),'tmforge-live-switch-scrcpy-'));for(const name of ['adb','scrcpy','scrcpy-server'])fs.writeFileSync(path.join(systemRoot,name),'system '+name);fs.writeFileSync(path.join(systemRoot,'version.json'),JSON.stringify({version:'5.2'}));
+ const dataDir=fs.mkdtempSync(path.join(os.tmpdir(),'tmforge-live-layout-'));
+ const runner=async(_file,args)=>{calls.push(args);return{stdout:args[0]==='devices'?'List of devices attached\nABC device model:Pixel\n':args.includes('forward')&&!args.includes('--remove')?String(31000+children.length)+'\n':''};};
+ const mediaEngine='/opt/tms/tms-kms-media';
+ const makeSpawn=(collect)=> (file,args,options)=>{
+  const c=new EventEmitter();c.stdin=new PassThrough();c.stdout=new PassThrough();c.stderr=new PassThrough();c.stdio=[c.stdin,c.stdout,c.stderr,new PassThrough()];c.exitCode=null;c.signalCode=null;
+  c.kill=(signal)=>{signals.push({file,args,signal});if(file===mediaEngine&&(signal==='SIGUSR1'||signal==='SIGUSR2'))return true;if(c.exitCode!==null)return true;c.exitCode=0;queueMicrotask(()=>c.emit('close',0));return true;};
+  c.stdin.once('finish',()=>{if(c.exitCode===null&&!(file===mediaEngine&&c.stdio[3]._keepAlive)){c.exitCode=0;queueMicrotask(()=>c.emit('close',0));}});
+  collect.push({file,args,options,c});return c;
+ };
+ const connectFn=()=>{const socket=new PassThrough();socket.destroy=PassThrough.prototype.destroy.bind(socket);sockets.push(socket);return socket;};
+ const streamConnectFn=()=>{const input=new PassThrough();input.destroy=PassThrough.prototype.destroy.bind(input);streamInputs.push(input);queueMicrotask(()=>input.emit('connect'));return input;};
+ const m=createPhoneManager({dataDir,runner,spawnFn:makeSpawn(children),connectFn,streamConnectFn,mediaEnginePath:mediaEngine,displayProvider:async()=>'000000010000002a',systemScrcpyRoot:systemRoot});
+ try{
+  const destination=new PassThrough();
+  const starting=m.startLivePublisher({source:'screen',fps:60,destination});
+  await new Promise(r=>setTimeout(r,20));
+  const engine=children.filter(item=>item.file===mediaEngine).at(-1);
+  assert.ok(engine);assert.equal(engine.options.env.TMS_SOURCE_MODE,'screen');
+  engine.c.stdio[3].write(`${JSON.stringify({type:'media',state:'running',captured:1,androidConnected:false})}\n`);
+  const publisher=await starting;
+  assert.equal(publisher.source,'screen');
+  assert.equal(children.filter(item=>item.args.some(arg=>String(arg).startsWith('video_bit_rate='))).length,0,'screen live starts without a scrcpy session');
+  const switching=publisher.setSource('android');
+  let server=null;
+  for(let i=0;i<80&&!server;i++){await new Promise(r=>setTimeout(r,10));server=children.find(item=>item.args.some(arg=>String(arg).startsWith('video_bit_rate=')));}
+  assert.ok(server,'switching live to Android starts a scrcpy session');
+  engine.c.stdio[3].write(`${JSON.stringify({type:'media',state:'running',captured:2,androidConnected:true,sourceWidth:1600,sourceHeight:720})}\n`);
+  await switching;
+  assert.equal(publisher.source,'android');
+  assert.ok(signals.some(s=>s.file===mediaEngine&&s.signal==='SIGUSR2'));
+  await m.configure({x:160,y:180,width:1600,height:720});
+  engine.c.stdio[3].write(`${JSON.stringify({type:'media',state:'running',captured:3,androidConnected:true,sourceWidth:720,sourceHeight:1600})}\n`);
+  await new Promise(r=>setTimeout(r,10));
+  await m.configure({x:300,y:80,width:600,height:1000});
+  await publisher.setSource('screen');
+  assert.equal(publisher.source,'screen');
+  assert.ok(signals.some(s=>s.file===mediaEngine&&s.signal==='SIGUSR1'));
+  await publisher.stop({resumePreview:false});
+  assert.equal(engine.c.exitCode,0);
+  const saved=JSON.parse(fs.readFileSync(path.join(dataDir,'android-scene.json'),'utf8'));
+  assert.deepEqual(saved.layouts.landscape,{x:160,y:180,width:1600,height:720});
+  assert.deepEqual(saved.layouts.portrait,{x:300,y:80,width:600,height:1000});
+  // Reopen with the same data directory: landscape comes back at the remembered size.
+  const children2=[];
+  const m2=createPhoneManager({dataDir,runner,spawnFn:makeSpawn(children2),connectFn,streamConnectFn,mediaEnginePath:mediaEngine,displayProvider:async()=>'000000010000002a',systemScrcpyRoot:systemRoot});
+  try{
+   await m2.start({serial:'ABC'});
+   await new Promise(r=>setTimeout(r,20));
+   const previewMedia=children2.filter(item=>item.file===mediaEngine).at(-1);
+   previewMedia.c.stdio[3].write(`${JSON.stringify({type:'media',state:'running',captured:1,sourceWidth:1600,sourceHeight:720})}\n`);
+   const status=m2.status();
+   assert.equal(status.x,160);assert.equal(status.y,180);assert.equal(status.width,1600);assert.equal(status.height,720);
+  }finally{await m2.stop();}
+ }finally{await m.stop();fs.rmSync(systemRoot,{recursive:true,force:true});fs.rmSync(dataDir,{recursive:true,force:true});}
+});
 test('scrcpy audio diagnostics stay inside the logger when its client exits',async()=>{
  const children=[],logs=[],systemRoot=fs.mkdtempSync(path.join(os.tmpdir(),'tmforge-audio-scrcpy-'));for(const name of ['adb','scrcpy','scrcpy-server'])fs.writeFileSync(path.join(systemRoot,name),'system '+name);
  const runner=async(_file,args)=>({stdout:args[0]==='devices'?'List of devices attached\nABC device model:Pixel\n':args.includes('forward')&&!args.includes('--remove')?'27183\n':''});

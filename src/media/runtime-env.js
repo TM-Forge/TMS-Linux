@@ -10,6 +10,7 @@ export function mediaRuntimeEnv({ env = process.env, runtimeDir = env.XDG_RUNTIM
   delete result.TMS_KMS_OVERLAY_SOCKET;
   delete result.TMS_KMS_OVERLAY_SOCKET_TAKEOVER;
   delete result.TMS_ANDROID_INPUT_SOCKET;
+  delete result.TMS_SOURCE_MODE;
   if (typeof runtimeDir !== 'string' || !path.isAbsolute(runtimeDir) ||
       runtimeDir.includes('\0') || !Number.isSafeInteger(uid) || uid < 0) return result;
   const preview = path.join(runtimeDir, `tms-kms-preview-${uid}.sock`);

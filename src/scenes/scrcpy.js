@@ -50,7 +50,7 @@ export function resolveScrcpyRoot(env = process.env, projectRoot = PROJECT_ROOT)
   return candidates.find(hasScrcpyTools) || explicit || bundled;
 }
 export const SCRCPY_ROOT = resolveScrcpyRoot();
-const DEFAULTS = { serial: '', bitrate: DEFAULT_SCRCPY_BITRATE, x: 20, y: 20, width: 360, height: 640 };
+const DEFAULTS = { serial: '', bitrate: DEFAULT_SCRCPY_BITRATE, x: 20, y: 20, width: 360, height: 640, layouts: null };
 // Preserve the phone's displayed area when its orientation or source aspect
 // changes, then fit the rotated rectangle inside the 1920x1080 output canvas.
 export function autoFitAndroidLayout(rect, videoWidth, videoHeight) {
@@ -70,15 +70,32 @@ export function autoFitAndroidLayout(rect, videoWidth, videoHeight) {
   return { ...rect, x, y, width, height };
 }
 
+function normalizeLayoutRect(rect, label) {
+  if (!rect || typeof rect !== 'object' || Array.isArray(rect)) throw new ValidationError(`Android ${label} layout must be an object`);
+  for (const key of Object.keys(rect)) if (!['x', 'y', 'width', 'height'].includes(key)) throw new ValidationError(`Unknown Android ${label} layout field: ${key}`);
+  for (const [key, min, max] of [['x', 0, 3840], ['y', 0, 2160], ['width', 32, 3840], ['height', 32, 2160]]) {
+    const value = rect[key] ?? (key === 'x' || key === 'y' ? 0 : undefined);
+    if (!Number.isInteger(value) || value < min || value > max) throw new ValidationError(`Android ${label} layout ${key} must be ${min}–${max}`);
+  }
+  return { x: rect.x ?? 0, y: rect.y ?? 0, width: rect.width, height: rect.height };
+}
 export function normalizePhone(value, current = DEFAULTS) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new ValidationError('Android scene settings must be an object');
   for (const key of Object.keys(value)) if (!(key in DEFAULTS)) throw new ValidationError(`Unknown Android scene setting: ${key}`);
   const next = { ...DEFAULTS, ...current, ...value };
-  // Old settings persisted a practically unbounded bitrate that many Android
-  // hardware encoders reject. Clamp it during migration to a supported ceiling.
   if (next.bitrate > MAX_SCRCPY_BITRATE) next.bitrate = DEFAULT_SCRCPY_BITRATE;
   if (typeof next.serial !== 'string' || next.serial.length > 256 || /[\s\x00-\x1f]/.test(next.serial)) throw new ValidationError('Invalid Android device serial');
   for (const [key,min,max] of [['bitrate',1,MAX_SCRCPY_BITRATE],['x',0,3840],['y',0,2160],['width',32,3840],['height',32,2160]]) if (!Number.isInteger(next[key]) || next[key] < min || next[key] > max) throw new ValidationError(`Android scene ${key} must be ${min}–${max}`);
+  const rawLayouts = Object.prototype.hasOwnProperty.call(value, 'layouts') ? value.layouts : current.layouts;
+  const layouts = { landscape: null, portrait: null };
+  if (rawLayouts !== null && rawLayouts !== undefined) {
+    if (typeof rawLayouts !== 'object' || Array.isArray(rawLayouts)) throw new ValidationError('Android saved layouts must be an object');
+    for (const key of Object.keys(rawLayouts)) {
+      if (!['landscape', 'portrait'].includes(key)) throw new ValidationError(`Unknown Android layout orientation: ${key}`);
+      if (rawLayouts[key] !== null && rawLayouts[key] !== undefined) layouts[key] = normalizeLayoutRect(rawLayouts[key], key);
+    }
+  }
+  next.layouts = layouts;
   return next;
 }
 export function parseDevices(text) {
@@ -96,7 +113,7 @@ export function serverArgs({ serial, remote, scid, bitrate, fps = SCRCPY_MAX_FPS
 }
 export function createPhoneManager({dataDir,mediaEnginePath=fileURLToPath(new URL('../../tools/tms-kms-media',import.meta.url)),displayProvider=null,systemScrcpyRoot=resolveScrcpyRoot(),runner=execute,spawnFn=spawn,connectFn=net.createConnection,streamConnectFn=net.createConnection,logger=null,initialFps=SCRCPY_MAX_FPS}={}){
   const file=dataDir?path.join(dataDir,'android-scene.json'):null;
-  let settings={...DEFAULTS};try{if(file&&fs.existsSync(file)){const saved=JSON.parse(fs.readFileSync(file,'utf8'));if(saved.bitrate===12000000)saved.bitrate=DEFAULT_SCRCPY_BITRATE;settings=normalizePhone(saved);}}catch{}
+  let settings=normalizePhone({});try{if(file&&fs.existsSync(file)){const saved=JSON.parse(fs.readFileSync(file,'utf8'));if(saved.bitrate===12000000)saved.bitrate=DEFAULT_SCRCPY_BITRATE;settings=normalizePhone(saved);}}catch{}
   const adb=path.join(systemScrcpyRoot,'adb'),serverFile=path.join(systemScrcpyRoot,'scrcpy-server'),scrcpyClient=path.join(systemScrcpyRoot,'scrcpy');
   const available=fs.existsSync(adb)&&fs.existsSync(serverFile)&&fs.existsSync(scrcpyClient);
   let updating=false;
@@ -112,6 +129,31 @@ export function createPhoneManager({dataDir,mediaEnginePath=fileURLToPath(new UR
   const listeners=new Set();
   const persist=()=>{if(file){fs.mkdirSync(path.dirname(file),{recursive:true});fs.writeFileSync(file+'.tmp',JSON.stringify(settings),{mode:0o600});fs.renameSync(file+'.tmp',file);}};
   const command=(args)=>runner(adb,args,{timeout:15000,maxBuffer:2*1024*1024});
+  let lastOrientation=null;
+  const layoutRect=()=>({x:settings.x,y:settings.y,width:settings.width,height:settings.height});
+  function rememberCurrentOrientationLayout() {
+    if (!lastOrientation) return;
+    settings = { ...settings, layouts: { ...settings.layouts, [lastOrientation]: layoutRect() } };
+  }
+  function applyVideoOrientationLayout(videoWidth, videoHeight) {
+    const key = videoWidth > videoHeight ? 'landscape' : 'portrait';
+    if (lastOrientation === key) return false;
+    const previous = lastOrientation;
+    const layouts = { ...settings.layouts };
+    if (previous) layouts[previous] = layoutRect();
+    const saved = layouts[key];
+    let next;
+    if (saved) next = { ...settings, ...saved };
+    else if (Math.abs(settings.width / settings.height - videoWidth / videoHeight) > 0.01)
+      next = { ...settings, ...autoFitAndroidLayout(settings, videoWidth, videoHeight) };
+    else next = { ...settings };
+    next.layouts = { ...layouts, [key]: { x: next.x, y: next.y, width: next.width, height: next.height } };
+    lastOrientation = key;
+    const changed = next.x !== settings.x || next.y !== settings.y || next.width !== settings.width || next.height !== settings.height || JSON.stringify(next.layouts) !== JSON.stringify(settings.layouts);
+    settings = next;
+    if (changed) { persist(); applyAndroidLayout(settings); }
+    return changed;
+  }
   function sessionMetrics(session){
     return {
       state:session?.state??'off',error:session?.error??null,
@@ -244,6 +286,7 @@ export function createPhoneManager({dataDir,mediaEnginePath=fileURLToPath(new UR
   }
   function handleStreamReport(engine,report){
     engine.lastReport=report;
+    if(report?.state==='running'&&Number(report.captured)>0)engine.ready=true;
     const connected=report.androidConnected!==undefined?report.androidConnected===true:Number(report.captured)>0;
     const session=active;
     if(session&&session.mode==='stream'&&!session.stopping){
@@ -257,16 +300,7 @@ export function createPhoneManager({dataDir,mediaEnginePath=fileURLToPath(new UR
         const reportedHeight=Number(report.sourceHeight)||session.videoHeight;
         if(reportedWidth>0&&reportedHeight>0){
           session.videoWidth=reportedWidth;session.videoHeight=reportedHeight;
-          if(session===active){
-            const layoutAspect=settings.width/settings.height;
-            const videoAspect=session.videoWidth/session.videoHeight;
-            if(Math.abs(layoutAspect-videoAspect)>0.01){
-              const fitted=autoFitAndroidLayout(settings,session.videoWidth,session.videoHeight);
-              if(fitted.x!==settings.x||fitted.y!==settings.y||fitted.width!==settings.width||fitted.height!==settings.height){
-                settings=fitted;persist();applyAndroidLayout(settings);
-              }
-            }
-          }
+          if(session===active)applyVideoOrientationLayout(reportedWidth,reportedHeight);
         }
         if(session.sequence>0){session.state='ready';session.error=null;clearTimeout(session.firstTimer);}
       }
@@ -274,16 +308,17 @@ export function createPhoneManager({dataDir,mediaEnginePath=fileURLToPath(new UR
     }
     streamPublisher?.onStatus?.(report);
   }
-  function startStreamEngine({display, fps, destination, onStatus, sessionSettings}){
+  function startStreamEngine({display, fps, destination, onStatus, sessionSettings, source='android'}){
     const runtime=process.env.XDG_RUNTIME_DIR;
     const uid=typeof process.getuid==='function'?process.getuid():0;
     const inputPath=path.join(typeof runtime==='string'&&path.isAbsolute(runtime)?runtime:'/tmp',`tms-android-stream-${uid}-${crypto.randomBytes(4).toString('hex')}.sock`);
     const env=mediaRuntimeEnv();
     env.TMS_ANDROID_INPUT_SOCKET=inputPath;
     env.TMS_KMS_OVERLAY_SOCKET_TAKEOVER='1';
+    env.TMS_SOURCE_MODE=source;
     const child=spawnFn(mediaEnginePath,['--android-run',display,String(fps),String(sessionSettings.x),String(sessionSettings.y),String(sessionSettings.width),String(sessionSettings.height)],{stdio:['ignore','pipe','pipe','pipe'],env});
-    const engine={child,inputPath,stopping:false,error:'',stderrTail:'',lastReport:null};
-    streamEngine=engine;streamPublisher={engine,onStatus};
+    const engine={child,inputPath,stopping:false,error:'',stderrTail:'',lastReport:null,ready:false,source};
+    streamEngine=engine;streamPublisher={engine,onStatus,source};
     if(destination)child.stdout.pipe(destination,{end:false});
     else child.stdout?.resume();
     let pending='',stderrText='';
@@ -391,16 +426,7 @@ export function createPhoneManager({dataDir,mediaEnginePath=fileURLToPath(new UR
               const reportedHeight=Number(report.sourceHeight)||session.videoHeight;
               if(reportedWidth>0&&reportedHeight>0){
                 session.videoWidth=reportedWidth;session.videoHeight=reportedHeight;
-                if(session===active){
-                  const layoutAspect=settings.width/settings.height;
-                  const videoAspect=session.videoWidth/session.videoHeight;
-                  if(Math.abs(layoutAspect-videoAspect)>0.01){
-                    const fitted=autoFitAndroidLayout(settings,session.videoWidth,session.videoHeight);
-                    if(fitted.x!==settings.x||fitted.y!==settings.y||fitted.width!==settings.width||fitted.height!==settings.height){
-                      settings=fitted;persist();applyAndroidLayout(settings);
-                    }
-                  }
-                }
+                if(session===active)applyVideoOrientationLayout(reportedWidth,reportedHeight);
               }
               session.measuredFps=Number(report.compositedFps)||0;session.sourceFpsValue=Number(report.sourceFps)||0;
               session.decodeFpsValue=Number(report.decodedFps)||0;session.repeatedFramesValue=Number(report.androidRepeated)||0;session.capturePaused=report.capturePaused===true;
@@ -484,13 +510,16 @@ export function createPhoneManager({dataDir,mediaEnginePath=fileURLToPath(new UR
     targetFps=runFps;settings=next;displayId=selectedDisplay;persist();applyAndroidLayout(settings);
     return launchSession({mode,fps:runFps,destination,onStatus,request,sessionSettings:{...settings}});
   }
-  async function startPublisher({fps=targetFps,destination,onStatus}={}){
-    if(!destination||destination.destroyed)throw new ValidationError('Android H.264 publisher destination is unavailable');
-    if(!protocolCompatible())throw new ValidationError(`System scrcpy ${version()} is incompatible with the TMS packet parser; supported protocol series is ${SCRCPY_VIDEO_PROTOCOL_SERIES}.x`);
+  async function startLivePublisher({source='android',fps=targetFps,destination,onStatus}={}){
+    if(!destination||destination.destroyed)throw new ValidationError('Stream publisher destination is unavailable');
+    if(!['screen','android'].includes(source))throw new ValidationError('Source must be screen or android');
     if(!SUPPORTED_SCRCPY_FPS.includes(fps))throw new ValidationError('Android capture FPS must be 30 or 60');
-    if(!available)throw new ValidationError(`Bundled scrcpy tools are missing from ${systemScrcpyRoot}; reinstall TMS or use the Update scrcpy button`);
+    if(source==='android'){
+      if(!protocolCompatible())throw new ValidationError(`System scrcpy ${version()} is incompatible with the TMS packet parser; supported protocol series is ${SCRCPY_VIDEO_PROTOCOL_SERIES}.x`);
+      if(!available)throw new ValidationError(`Bundled scrcpy tools are missing from ${systemScrcpyRoot}; reinstall TMS or use the Update scrcpy button`);
+    }
     const selectedDisplay=displayId??await displayProvider?.();
-    if(typeof selectedDisplay!=='string'||!/^[0-9a-f]{16}$/.test(selectedDisplay))throw new ValidationError('No active DRM/KMS display is available for Android composition');
+    if(typeof selectedDisplay!=='string'||!/^[0-9a-f]{16}$/.test(selectedDisplay))throw new ValidationError('No active DRM/KMS display is available for live composition');
     if(!path.isAbsolute(mediaEnginePath))throw new ValidationError('Native DRM/KMS media engine path must be absolute');
     if(streamEngine)await stopAll();
     const request=++startRequest;
@@ -506,11 +535,14 @@ export function createPhoneManager({dataDir,mediaEnginePath=fileURLToPath(new UR
     }
     if(request!==startRequest)return status();
     targetFps=fps;settings=next;displayId=selectedDisplay;persist();applyAndroidLayout(settings);
-    const engine=startStreamEngine({display:selectedDisplay,fps,destination,onStatus,sessionSettings:{...settings}});
-    await launchSession({mode:'stream',fps,destination,onStatus,request,sessionSettings:{...settings},engine});
-    const streamSession=active;
+    const engine=startStreamEngine({display:selectedDisplay,fps,destination,onStatus,sessionSettings:{...settings},source});
+    let streamSession=null;
+    if(source==='android'){
+      await launchSession({mode:'stream',fps,destination,onStatus,request,sessionSettings:{...settings},engine});
+      streamSession=active;
+    }
     const restorePreview=async()=>{
-      if(active===streamSession)active=null;
+      if(streamSession&&active===streamSession)active=null;
       if(streamSession)await cleanupSession(streamSession);
       if(standbyPreview){const oldStandby=standbyPreview;standbyPreview=null;await cleanupSession(oldStandby);}
       await stopStreamEngine();
@@ -518,17 +550,61 @@ export function createPhoneManager({dataDir,mediaEnginePath=fileURLToPath(new UR
     };
     const deadline=Date.now()+20000;
     while(Date.now()<deadline){
-      if(streamSession&&active===streamSession&&streamSession.state==='ready'){
-        if(standbyPreview){const oldStandby=standbyPreview;standbyPreview=null;void cleanupSession(oldStandby);}
-        return {child:engine.child,stop:async({resumePreview=true}={})=>{
-          if(streamEngine!==engine)return;
-          const expectedRequest=startRequest+1;
-          await stopAll();
-          if(startRequest!==expectedRequest)return;
-          if(resumePreview)await start({...settings,displayId:selectedDisplay},{mode:'preview',fps});
-        }};
+      const ready=source==='screen'?Boolean(engine.ready):Boolean(streamSession&&active===streamSession&&streamSession.state==='ready');
+      if(ready){
+        if(standbyPreview){const oldStandby=standbyPreview;standbyPreview=null;await cleanupSession(oldStandby);}
+        const handle={
+          child:engine.child,inputPath:engine.inputPath,displayId:selectedDisplay,
+          get source(){return streamPublisher?.source||source;},
+          async setSource(nextSource){
+            if(streamEngine!==engine)throw new Error('Live stream is not running');
+            if(!['screen','android'].includes(nextSource))throw new ValidationError('Source must be screen or android');
+            if(nextSource==='screen'){
+              if(!streamPublisher)throw new Error('Live stream is not running');
+              streamPublisher.source='screen';
+              engine.source='screen';
+              engine.child.kill('SIGUSR1');
+              return status();
+            }
+            if(!streamPublisher)throw new Error('Live stream is not running');
+            streamPublisher.source='android';
+            engine.source='android';
+            const attached=active&&active.mode==='stream'&&!active.stopping&&['ready','connecting'].includes(active.state);
+            if(!attached){
+              const attachRequest=++startRequest;
+              const previous=[active,standbyPreview].filter(Boolean);active=null;standbyPreview=null;
+              await Promise.all(previous.map(cleanupSession));
+              if(attachRequest!==startRequest)return status();
+              const attachSettings=normalizePhone({...settings});
+              settings=attachSettings;displayId=selectedDisplay;persist();applyAndroidLayout(settings);
+              await launchSession({mode:'stream',fps,destination:null,onStatus:streamPublisher.onStatus,request:attachRequest,sessionSettings:{...settings},engine});
+              const readyDeadline=Date.now()+10000;
+              while(Date.now()<readyDeadline){
+                if(!active||['ready','disconnected','error','off'].includes(active.state))break;
+                await new Promise(resolve=>setTimeout(resolve,50));
+              }
+            }
+            engine.child.kill('SIGUSR2');
+            return status();
+          },
+          stop:async({resumePreview=true}={})=>{
+            if(streamEngine!==engine)return;
+            const expectedRequest=startRequest+1;
+            const sourceAtStop=streamPublisher?.source||source;
+            await stopAll();
+            if(startRequest!==expectedRequest)return;
+            if(resumePreview&&sourceAtStop==='android')await start({...settings,displayId:selectedDisplay},{mode:'preview',fps});
+          }
+        };
+        return handle;
       }
-      if(!streamSession||active!==streamSession||streamSession.state==='error'||streamSession.state==='off'||streamSession.state==='disconnected'){
+      if(source==='screen'){
+        if(streamEngine!==engine||engine.error){
+          const message=engine.error||streamEngine?.error||'Native DRM/KMS media engine stopped before producing a frame';
+          await restorePreview();
+          throw new Error(message);
+        }
+      }else if(!streamSession||active!==streamSession||streamSession.state==='error'||streamSession.state==='off'||streamSession.state==='disconnected'){
         const message=streamSession?.error||streamEngine?.error||'Android native media engine stopped before producing a frame';
         await restorePreview();
         throw new Error(message);
@@ -536,7 +612,10 @@ export function createPhoneManager({dataDir,mediaEnginePath=fileURLToPath(new UR
       await new Promise(resolve=>setTimeout(resolve,50));
     }
     await restorePreview();
-    throw new Error('Android VA-API media engine did not produce a frame within 20 seconds');
+    throw new Error('Live DRM/KMS media engine did not produce a frame within 20 seconds');
   }
-  return{status,devices,start,stop,startPublisher,async setFps(fps){if(!SUPPORTED_SCRCPY_FPS.includes(fps))throw new ValidationError('Android capture FPS must be 30 or 60');if(streamEngine||active?.mode==='stream')throw new ValidationError('Stop streaming before changing Android capture FPS');if(targetFps===fps)return status();targetFps=fps;if(active&&['ready','connecting'].includes(active.state))return start({...settings,displayId});return status();},async update(){if(updating||streamEngine||['ready','connecting'].includes(active?.state))throw new ValidationError('Disconnect Android before updating scrcpy');updating=true;try{return await updateScrcpy({root:systemScrcpyRoot,currentVersion:version(),supportedProtocolSeries:SCRCPY_VIDEO_PROTOCOL_SERIES});}catch(error){throw new ValidationError(error.message);}finally{updating=false;}},frame:()=>null,subscribe(listener){listeners.add(listener);return()=>listeners.delete(listener);},async configure(patch){const previous=settings;settings=normalizePhone(patch,settings);persist();applyAndroidLayout(settings);const mustRestart=('serial'in patch&&patch.serial!==previous.serial)||('bitrate'in patch&&patch.bitrate!==previous.bitrate);if(mustRestart&&active&&['ready','connecting'].includes(active.state))return start({...settings,displayId});return status();}};
+  async function startPublisher(options={}){
+    return startLivePublisher({...options,source:'android'});
+  }
+  return{status,devices,start,stop,startPublisher,startLivePublisher,async setFps(fps){if(!SUPPORTED_SCRCPY_FPS.includes(fps))throw new ValidationError('Android capture FPS must be 30 or 60');if(streamEngine||active?.mode==='stream')throw new ValidationError('Stop streaming before changing Android capture FPS');if(targetFps===fps)return status();targetFps=fps;if(active&&['ready','connecting'].includes(active.state))return start({...settings,displayId});return status();},async update(){if(updating||streamEngine||['ready','connecting'].includes(active?.state))throw new ValidationError('Disconnect Android before updating scrcpy');updating=true;try{return await updateScrcpy({root:systemScrcpyRoot,currentVersion:version(),supportedProtocolSeries:SCRCPY_VIDEO_PROTOCOL_SERIES});}catch(error){throw new ValidationError(error.message);}finally{updating=false;}},frame:()=>null,subscribe(listener){listeners.add(listener);return()=>listeners.delete(listener);},async configure(patch){const previous=settings;settings=normalizePhone(patch,settings);if(['x','y','width','height'].some(k=>k in patch))rememberCurrentOrientationLayout();persist();applyAndroidLayout(settings);const mustRestart=('serial'in patch&&patch.serial!==previous.serial)||('bitrate'in patch&&patch.bitrate!==previous.bitrate);if(mustRestart&&active&&['ready','connecting'].includes(active.state))return start({...settings,displayId});return status();}};
 }

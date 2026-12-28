@@ -157,6 +157,7 @@ export function createStreamManager({
       id: session.id,
       startedAt: new Date(session.startedAt).toISOString(),
       uptimeMs: now - session.startedAt,
+      source: session.source,
       target: session.target,
       quality: session.quality,
       width: session.width,
@@ -186,6 +187,22 @@ export function createStreamManager({
 
   const manager = {
     status,
+
+    async setSource(source) {
+      if (!session) throw new StreamError('No stream is running', { code: 'STREAM_NOT_RUNNING' });
+      if (!['screen', 'android'].includes(source)) throw new ValidationError('Source must be screen or android');
+      if (['stopping', 'error'].includes(session.state)) {
+        throw new StreamError('The stream is not live', { code: 'STREAM_NOT_LIVE', status: 409 });
+      }
+      if (session.source === source) return status();
+      if (typeof session.capture?.setSource !== 'function') {
+        throw new StreamError('Live source switching is unavailable', { code: 'SOURCE_SWITCH_UNAVAILABLE', status: 503 });
+      }
+      await session.capture.setSource(source);
+      session.source = source;
+      logger?.info('switched live source', { id: session.id, source });
+      return status();
+    },
 
     async startAudioMonitor() {
       if (!nativeAudio) throw new StreamError('Audio server is unavailable', { code: 'AUDIO_NOT_ACTIVE' });
@@ -231,9 +248,12 @@ export function createStreamManager({
         session = null;
       }
 
-      const mediaPublisher = source === 'screen'
+      const livePublisher = typeof videoSources?.phone?.startLivePublisher === 'function'
+        ? videoSources.phone.startLivePublisher
+        : null;
+      const mediaPublisher = livePublisher || (source === 'screen'
         ? videoSources?.desktop?.startPublisher
-        : videoSources?.phone?.startPublisher;
+        : videoSources?.phone?.startPublisher);
       const nativePublisher = typeof mediaPublisher === 'function';
       if (!nativePublisher) {
         throw new StreamError(`The ${source} DRM/KMS media pipeline is unavailable; software/JPEG fallback is disabled`, {
@@ -286,6 +306,7 @@ export function createStreamManager({
         error: null,
         timer: null,
         source,
+        displayId: null,
         killTimer: null,
         sampleAt: Date.now(),
         sampleFrames: 0,
@@ -355,7 +376,8 @@ export function createStreamManager({
 
       if (nativePublisher) {
         try {
-          const capturePromise = mediaPublisher.call(source === 'screen' ? videoSources.desktop : videoSources.phone, {
+          const capturePromise = mediaPublisher.call(livePublisher ? videoSources.phone : (source === 'screen' ? videoSources.desktop : videoSources.phone), {
+            ...(livePublisher ? { source } : {}),
             fps: preset.fps,
             destination: child.stdin,
             onStatus: (report) => {
@@ -375,6 +397,35 @@ export function createStreamManager({
           });
           session.capture = await Promise.race([capturePromise, startFailure]);
           startSettled = true;
+          if (livePublisher && session.capture) {
+            const startedCapture = session.capture;
+            session.displayId = startedCapture.displayId || null;
+            const desktopSource = videoSources.desktop;
+            const desktopBefore = typeof desktopSource?.status === 'function' ? desktopSource.status() : {};
+            const desktopDisplayId = startedCapture.displayId || desktopBefore?.displayId || null;
+            const rawStop = startedCapture.stop.bind(startedCapture);
+            if (source === 'screen' && typeof desktopSource?.stop === 'function' &&
+                ['ready', 'starting', 'streaming'].includes(desktopBefore?.state)) {
+              await desktopSource.stop().catch((error) => logger?.warn('Screen preview handoff failed', { message: error.message }));
+            }
+            session.capture = {
+              child: startedCapture.child,
+              displayId: desktopDisplayId,
+              setSource: startedCapture.setSource,
+              stop: async (opts = {}) => {
+                const resume = opts.resumePreview !== false;
+                const finalSource = session?.source || source;
+                const result = await rawStop({ ...opts, resumePreview: resume && finalSource === 'android' });
+                if (resume && finalSource === 'screen' && desktopDisplayId &&
+                    typeof desktopSource?.start === 'function') {
+                  await desktopSource.start({ displayId: desktopDisplayId, fps: preset.fps }).catch((error) => {
+                    logger?.warn('Screen preview resume failed', { message: error.message });
+                  });
+                }
+                return result;
+              },
+            };
+          }
           // The publisher path copies the media engine's H.264 Matroska stream
           // straight into FFmpeg's stdin, so there is no encoder telemetry line
           // on stderr. Count the forwarded bytes here for the UI bitrate.
