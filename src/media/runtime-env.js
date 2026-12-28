@@ -8,6 +8,7 @@ export function mediaRuntimeEnv({ env = process.env, runtimeDir = env.XDG_RUNTIM
   const result = { ...tmforgeFfmpegEnv(env), TMS_MEDIA_STATUS_FD: '3' };
   delete result.TMS_KMS_PREVIEW_SOCKET;
   delete result.TMS_KMS_OVERLAY_SOCKET;
+  delete result.TMS_KMS_OVERLAY_SOCKET_TAKEOVER;
   if (typeof runtimeDir !== 'string' || !path.isAbsolute(runtimeDir) ||
       runtimeDir.includes('\0') || !Number.isSafeInteger(uid) || uid < 0) return result;
   const preview = path.join(runtimeDir, `tms-kms-preview-${uid}.sock`);

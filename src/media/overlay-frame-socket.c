@@ -159,9 +159,10 @@ static int receive_message(struct tms_overlay_frame_socket *receiver,
   return 1;
 }
 
-int tms_overlay_frame_socket_open(struct tms_overlay_frame_socket *receiver,
-                                  const char *path, uid_t expected_uid,
-                                  char *error, size_t error_size) {
+int tms_overlay_frame_socket_open_ex(struct tms_overlay_frame_socket *receiver,
+                                     const char *path, uid_t expected_uid,
+                                     bool takeover, char *error,
+                                     size_t error_size) {
   if (!receiver || !path || path[0] != '/' ||
       strlen(path) >= sizeof(receiver->path)) {
     set_error(error, error_size, "Overlay socket path is invalid");
@@ -208,10 +209,12 @@ int tms_overlay_frame_socket_open(struct tms_overlay_frame_socket *receiver,
                                   sizeof(probe_address));
     const int probe_error = errno;
     close(probe);
-    if (connected == 0 || probe_error != ECONNREFUSED || unlink(path) != 0) {
-      set_error(error, error_size, connected == 0
-          ? "Overlay frame socket is already in use"
-          : "Cannot safely remove the stale overlay socket");
+    if (connected == 0 && !takeover) {
+      set_error(error, error_size, "Overlay frame socket is already in use");
+      return -1;
+    }
+    if ((connected != 0 && probe_error != ECONNREFUSED) || unlink(path) != 0) {
+      set_error(error, error_size, "Cannot safely remove the stale overlay socket");
       return -1;
     }
   } else if (errno != ENOENT) {
@@ -242,7 +245,19 @@ int tms_overlay_frame_socket_open(struct tms_overlay_frame_socket *receiver,
     tms_overlay_frame_socket_close(receiver);
     return -1;
   }
+  struct stat bound;
+  if (lstat(path, &bound) == 0) {
+    receiver->path_dev = bound.st_dev;
+    receiver->path_ino = bound.st_ino;
+  }
   return 0;
+}
+
+int tms_overlay_frame_socket_open(struct tms_overlay_frame_socket *receiver,
+                                  const char *path, uid_t expected_uid,
+                                  char *error, size_t error_size) {
+  return tms_overlay_frame_socket_open_ex(receiver, path, expected_uid, false,
+                                          error, error_size);
 }
 
 int tms_overlay_frame_socket_poll(struct tms_overlay_frame_socket *receiver,
@@ -321,10 +336,13 @@ void tms_overlay_frame_socket_close(struct tms_overlay_frame_socket *receiver) {
   if (receiver->owns_path && receiver->path[0]) {
     struct stat st;
     if (lstat(receiver->path, &st) == 0 && S_ISSOCK(st.st_mode) &&
-        st.st_uid == receiver->expected_uid)
+        st.st_uid == receiver->expected_uid &&
+        st.st_dev == receiver->path_dev && st.st_ino == receiver->path_ino)
       unlink(receiver->path);
   }
   receiver->owns_path = false;
+  receiver->path_dev = 0;
+  receiver->path_ino = 0;
   memset(receiver->ack_pending, 0, sizeof(receiver->ack_pending));
   memset(receiver->ack_monotonic_ns, 0, sizeof(receiver->ack_monotonic_ns));
   receiver->path[0] = '\0';

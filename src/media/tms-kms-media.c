@@ -98,8 +98,10 @@ static int open_overlay_frame_socket(struct media_pipeline *p,
                                      char *error, size_t error_size) {
   const char *path = getenv("TMS_KMS_OVERLAY_SOCKET");
   if (!path || !*path) return 0;
-  if (tms_overlay_frame_socket_open(&p->overlay_socket, path, getuid(),
-                                    error, error_size) != 0)
+  const char *takeover_env = getenv("TMS_KMS_OVERLAY_SOCKET_TAKEOVER");
+  const bool takeover = takeover_env && strcmp(takeover_env, "1") == 0;
+  if (tms_overlay_frame_socket_open_ex(&p->overlay_socket, path, getuid(),
+                                       takeover, error, error_size) != 0)
     return -1;
   p->overlay_socket_open = true;
   return 0;

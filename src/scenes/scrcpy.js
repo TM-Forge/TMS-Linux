@@ -224,7 +224,7 @@ export function createPhoneManager({dataDir,mediaEnginePath=fileURLToPath(new UR
         logger?.warn('Android screen capture timed out',{message:tail.trim().split('\n').slice(-5).join('\n')||undefined});
         fail(session,'No Android video received. The device may not support this bitrate; select a lower bitrate and reconnect.');
       },20000);
-      const env=mediaRuntimeEnv();
+      const env=mediaRuntimeEnv();if(mode==='stream')env.TMS_KMS_OVERLAY_SOCKET_TAKEOVER='1';
       const decoder=spawnFn(mediaEnginePath,[mode==='stream'?'--android-run':'--android-preview',session.displayId,String(targetFps),String(sessionSettings.x),String(sessionSettings.y),String(sessionSettings.width),String(sessionSettings.height)],{stdio:['pipe',mode==='stream'?'pipe':'ignore','pipe','pipe'],env});
       session.decoder=decoder;
       const native=decoder;let mediaPending='',decodeError='';
@@ -345,6 +345,7 @@ export function createPhoneManager({dataDir,mediaEnginePath=fileURLToPath(new UR
     // publisher has captured its first frame. Switching preview->stream used
     // to disconnect scrcpy and blank TMA's preview for the whole reconnect.
     const heldPreview=active&&active.mode==='preview'&&['ready','connecting'].includes(active.state)?active:null;
+    const hadPreview=Boolean(heldPreview);
     if(heldPreview){
       if(standbyPreview&&standbyPreview!==heldPreview)await cleanupSession(standbyPreview);
       active=null;standbyPreview=heldPreview;
@@ -359,7 +360,8 @@ export function createPhoneManager({dataDir,mediaEnginePath=fileURLToPath(new UR
     const restorePreview=async()=>{
       if(active===streamSession)active=null;
       if(streamSession)await cleanupSession(streamSession);
-      if(standbyPreview){active=standbyPreview;standbyPreview=null;active.state='ready';active.error=null;notify();}
+      if(standbyPreview){const oldStandby=standbyPreview;standbyPreview=null;await cleanupSession(oldStandby);}
+      if(hadPreview){await start({...settings,displayId:selectedDisplay},{mode:'preview',fps});}
     };
     const deadline=Date.now()+20000;
     while(Date.now()<deadline){

@@ -48,6 +48,8 @@ struct tms_overlay_frame_socket {
   int client_fd;
   uid_t expected_uid;
   bool owns_path;
+  dev_t path_dev;
+  ino_t path_ino;
   bool ack_pending[TMS_OVERLAY_MAX_LAYERS];
   uint64_t ack_monotonic_ns[TMS_OVERLAY_MAX_LAYERS];
   char path[sizeof(((struct sockaddr_un *)0)->sun_path)];
@@ -59,6 +61,15 @@ struct tms_overlay_frame_socket {
 int tms_overlay_frame_socket_open(struct tms_overlay_frame_socket *receiver,
                                   const char *path, uid_t expected_uid,
                                   char *error, size_t error_size);
+
+/* Same as open, but lets a replacement media engine take ownership of the
+ * path while the previous (standby preview) engine still holds its accepted
+ * client connection. The old engine will not unlink the replacement path
+ * because close matches the bound inode, not just the socket name. */
+int tms_overlay_frame_socket_open_ex(struct tms_overlay_frame_socket *receiver,
+                                     const char *path, uid_t expected_uid,
+                                     bool takeover, char *error,
+                                     size_t error_size);
 
 /* Accepts a waiting TMA connection and drains all currently available frame
  * messages. A slow producer never blocks the KMS capture loop. */

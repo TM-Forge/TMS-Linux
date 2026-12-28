@@ -114,6 +114,15 @@ int main(void) {
   close(source);
   tms_overlay_frame_socket_close(&receiver);
   assert(access(path, F_OK) != 0);
+  struct tms_overlay_frame_socket first, replacement;
+  assert(tms_overlay_frame_socket_open(&first, path, getuid(), error,
+                                       sizeof(error)) == 0);
+  assert(tms_overlay_frame_socket_open_ex(&replacement, path, getuid(), true,
+                                          error, sizeof(error)) == 0);
+  tms_overlay_frame_socket_close(&first);
+  assert(access(path, F_OK) == 0);
+  tms_overlay_frame_socket_close(&replacement);
+  assert(access(path, F_OK) != 0);
   assert(rmdir(directory) == 0);
   puts("TMS overlay DMA-BUF socket fixture passed");
   return 0;

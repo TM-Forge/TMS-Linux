@@ -49,6 +49,8 @@ test('mocked authorized device streams video, publishes frames, and removes only
   await new Promise(r=>setImmediate(r));
   const publisher=children.filter(item=>item.file===mediaEngine).at(-1);
   assert.ok(publisher.args.includes('--android-run'));
+  assert.equal(publisher.options.env.TMS_KMS_OVERLAY_SOCKET_TAKEOVER,'1');
+  assert.equal(previewMedia.options.env.TMS_KMS_OVERLAY_SOCKET_TAKEOVER,undefined);
   assert.equal(previewMedia.c.exitCode,null,'preview media engine stays alive while publisher connects');
   assert.equal(previewServer.c.exitCode,null,'preview scrcpy server stays alive while publisher connects');
   publisher.c.stdio[3].write(`${JSON.stringify({...update,captured:1})}\n`);

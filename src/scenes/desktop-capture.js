@@ -111,6 +111,7 @@ export function createDesktopCapture({
       // This executable links directly to the TMFORGE FFmpeg shared libraries.
       // Do not inherit a user's loader overrides into the native media path.
       const env = mediaRuntimeEnv({ env: parentEnv, runtimeDir, uid });
+      if (kind === 'stream') env.TMS_KMS_OVERLAY_SOCKET_TAKEOVER = '1';
       current = spawnFn(mediaEngine, [kind === 'stream' ? '--run' : '--preview', displayId, String(fps)], {
         stdio: ['ignore', 'pipe', 'pipe', 'pipe'],
         env,
