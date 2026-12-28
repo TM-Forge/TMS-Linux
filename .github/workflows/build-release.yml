@@ -35,7 +35,7 @@ jobs:
                 libglvnd-devel libdrm-devel vulkan-loader-devel libva-devel glib2-devel mesa-libgbm-devel \
                 nodejs desktop-file-utils curl tar gzip ca-certificates \
                 sdl2-compat lame-libs freetype harfbuzz openssl-libs \
-                zlib-ng-compat libzstd expat libxml2 \
+                zlib-ng-compat libzstd expat libxml2 alsa-lib \
                 nspr nss dbus-libs libxkbcommon mesa-libgbm systemd-libs
               chmod +x build.sh pack.sh update.sh run-tms.sh scripts/*.sh
               ./build.sh
