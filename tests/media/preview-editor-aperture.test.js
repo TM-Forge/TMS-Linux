@@ -4,13 +4,15 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 
 test('preview aperture matches native grid bounds and closes on clipped/hidden preview', () => {
-  const source = fs.readFileSync('App/TMS/web/js/app.js', 'utf8');
+  const source = fs.readFileSync('web/js/app.js', 'utf8');
   const start = source.indexOf("let nativePreviewBounds = '';");
   const end = source.indexOf('async function refreshDisplays()', start);
   assert.ok(start > 0 && end > start);
   const properties = new Map(), classes = new Map();
   let rect = { left: 10.2, top: 20.3, width: 640.4, height: 360.2, right: 650.6, bottom: 380.5 };
-  const document = { title: '', body: {
+  const document = { title: '', documentElement: {
+    classList: { toggle: (name, enabled) => classes.set(name, enabled) },
+  }, body: {
     classList: { toggle: (name, enabled) => classes.set(name, enabled) },
     style: { setProperty: (name, value) => properties.set(name, value) },
   } };

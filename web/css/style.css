@@ -41,9 +41,12 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:1px solid 
 .btn-small{min-height:29px;font-size:11px;padding:5px 10px}
 .btn-ghost{background:transparent}
 .studio-layout{display:grid;grid-template-columns:minmax(0,1fr) 338px;gap:18px;min-height:0;padding:20px;overflow:hidden}
-.stage-column,.controls-column{min-width:0;min-height:0;overflow-y:auto}
-.stage-column{display:flex;flex-direction:column;gap:18px}
-.controls-column{display:flex;flex-direction:column;gap:16px}
+.stage-column,.controls-column{min-width:0;min-height:0}
+.stage-column{display:flex;flex-direction:column;gap:18px;overflow:hidden}
+.controls-column{display:flex;flex-direction:column;gap:16px;overflow-y:auto}
+/* Keep the native preview aperture completely inside the viewport so
+   scrolling the controls can never clip or hide it. */
+.preview-panel{width:100%;max-width:calc((100dvh - 216px) * 16 / 9)}
 .panel{border:1px solid var(--border);background:var(--bg-1);min-width:0;flex-shrink:0}
 .panel-head{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:46px;padding:10px 15px;border-bottom:1px solid var(--border-soft)}
 .panel-head h1,.panel-head h2{margin:0;font-size:12px;font-weight:600}
@@ -63,6 +66,11 @@ dt{color:var(--muted);font-size:10px}
 dd{margin:0}
 .stats-grid dd{font:22px/1.8 var(--mono);color:var(--text)}
 .stats-grid small{font:10px var(--font);color:var(--muted)}
+.controls-column .stats-grid{grid-template-columns:repeat(2,minmax(0,1fr));row-gap:14px;padding:15px 0}
+.controls-column .stats-grid>div{padding:0 14px;border-right:0}
+.controls-column .stats-grid>div:nth-child(odd){border-right:1px solid var(--border-soft)}
+.controls-column .stats-grid dd{font-size:18px;line-height:1.6}
+.controls-column .stream-details>div{grid-template-columns:92px minmax(0,1fr)}
 .stream-details{margin:0;padding:10px 15px;border-top:1px solid var(--border-soft);display:grid;gap:5px}
 .stream-details>div{display:grid;grid-template-columns:100px minmax(0,1fr);gap:10px;align-items:baseline}
 .stream-details dd{font:10px/1.8 var(--mono);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted);text-align:right}
@@ -108,7 +116,7 @@ input[type=range]::-moz-range-thumb{width:10px;height:12px;background:var(--acce
 .notice.ok{color:var(--accent-2)}
 @media(min-width:1500px){.studio-layout{grid-template-columns:minmax(0,1fr) 370px;gap:22px;padding:24px}.panel-body{padding:18px}}
 @media(max-width:940px){.studio-layout{grid-template-columns:minmax(0,1fr) 300px;padding:14px;gap:14px}.brand{min-width:180px}.stats-grid>div{padding:0 12px}.stats-grid dd{font-size:18px}}
-@media(max-width:720px){html,body{overflow:auto;height:auto}.app{height:auto;min-height:100dvh;grid-template-rows:60px 1fr}.studio-layout{grid-template-columns:1fr;overflow:visible}.stage-column,.controls-column{overflow:visible}.toolbar{padding:0 14px;gap:10px}.tts-status{max-width:120px;padding:6px}.brand{min-width:0;flex:1}.brand span,.section-tag{display:none}.toolbar-title{flex:0}.btn-primary{min-width:110px}.stats-grid>div{padding:0 10px}.stats-grid dd{font-size:16px}}
+@media(max-width:720px){html,body{overflow:hidden;height:100%}.app{height:100dvh;min-height:0;grid-template-rows:60px minmax(0,1fr)}.studio-layout{grid-template-columns:1fr;grid-template-rows:auto minmax(0,1fr);overflow:hidden;padding:10px;gap:10px}.stage-column{overflow:hidden}.controls-column{overflow-y:auto}.preview-panel{max-width:calc((100dvh - 162px) * 16 / 9)}.toolbar{padding:0 14px;gap:10px}.tts-status{max-width:120px;padding:6px}.brand{min-width:0;flex:1}.brand span,.section-tag{display:none}.toolbar-title{flex:0}.btn-primary{min-width:110px}.stats-grid>div{padding:0 10px}.stats-grid dd{font-size:16px}}
 .range-labels{position:relative}
 .range-labels span:nth-child(2){position:absolute;left:25%;transform:translateX(-50%)}
 .tts-speed-labels span:nth-child(2){left:50%}

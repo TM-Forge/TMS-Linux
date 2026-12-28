@@ -375,6 +375,19 @@ export function createStreamManager({
           });
           session.capture = await Promise.race([capturePromise, startFailure]);
           startSettled = true;
+          // The publisher path copies the media engine's H.264 Matroska stream
+          // straight into FFmpeg's stdin, so there is no encoder telemetry line
+          // on stderr. Count the forwarded bytes here for the UI bitrate.
+          const publisherOutput = session.capture?.child?.stdout;
+          if (publisherOutput) {
+            publisherOutput.on('data', (chunk) => {
+              if (session?.id !== id) return;
+              const bytes = typeof chunk === 'string' ? Buffer.byteLength(chunk) : chunk.length;
+              session.stats.videoBytes += bytes;
+              session.stats.encodedVideoBytes += bytes;
+              session.lastVideoAt = Date.now();
+            });
+          }
           session.capture.child.once('close', (code, signal) => {
             if (session?.id !== id || ['stopping', 'error'].includes(session.state)) return;
             fail('MEDIA_CAPTURE_EXITED', `DRM/KMS media engine stopped (${code ?? signal ?? 'unknown'})`);

@@ -377,6 +377,21 @@ window.addEventListener('resize', updateNativePreviewBounds);
 window.addEventListener('resize', updateNativePreviewBounds, { passive: true });
 window.addEventListener('scroll', updateNativePreviewBounds, { passive: true, capture: true });
 
+// The preview stays fixed while the controls column scrolls. Forward wheel
+// input over the preview so scrolling anywhere still reaches the lower
+// controls instead of doing nothing.
+const stageColumnEl = document.querySelector('.stage-column');
+const controlsColumnEl = document.querySelector('.controls-column');
+stageColumnEl?.addEventListener('wheel', (event) => {
+  if (!controlsColumnEl || event.ctrlKey) return;
+  const maxScroll = controlsColumnEl.scrollHeight - controlsColumnEl.clientHeight;
+  if (maxScroll <= 0) return;
+  const next = Math.max(0, Math.min(maxScroll, controlsColumnEl.scrollTop + event.deltaY));
+  if (next === controlsColumnEl.scrollTop) return;
+  controlsColumnEl.scrollTop = next;
+  event.preventDefault();
+}, { passive: false });
+
 async function startCapture() {
   if (state.capture.active || state.capture.starting) return;
   const displayId = el.displaySelect.value;
