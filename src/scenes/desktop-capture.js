@@ -23,6 +23,7 @@ export function createDesktopCapture({
   env: parentEnv = process.env,
 } = {}) {
   let child = null;
+  let standbyPreview = null;
   let state = 'off';
   let error = null;
   let generation = 0;
@@ -74,14 +75,16 @@ export function createDesktopCapture({
 
   async function stopCurrent() {
     const previous = child;
+    const standby = standbyPreview;
     child = null;
+    standbyPreview = null;
     if (frameWaiter) {
       const pending = frameWaiter; frameWaiter = null;
       clearTimeout(pending.timer);
       pending.reject(new Error('DRM/KMS capture was restarted before a frame arrived'));
     }
     generation += 1;
-    await stopProcess(previous);
+    await Promise.all([stopProcess(previous), stopProcess(standby)]);
   }
 
   function waitForFrame(timeoutMs = 20000) {
@@ -227,18 +230,36 @@ export function createDesktopCapture({
     }
     if (![30, 60].includes(fps)) throw new TypeError('Stream FPS must be 30 or 60');
     const startGeneration = generation + 1;
-    await stopCurrent();
-    if (generation !== startGeneration) throw new Error('DRM/KMS publisher start was superseded');
+    // Going live used to kill the preview-only media engine before the stream
+    // engine had produced a frame, leaving TMA's preview aperture blank for
+    // the whole RTMP/encoder startup. Keep the preview process alive as a
+    // standby until the publisher is delivering frames, then hand the single
+    // TMA preview socket over to the new stream process.
+    const heldPreview = mode === 'preview' && child && ['ready', 'starting'].includes(state)
+      ? child : null;
+    if (heldPreview) {
+      standbyPreview = heldPreview;
+    } else {
+      await stopCurrent();
+      if (generation !== startGeneration) throw new Error('DRM/KMS publisher start was superseded');
+    }
     requestedFps = fps;
     let ready;
     let resolveReady;
     let rejectReady;
     ready = new Promise((resolve, reject) => { resolveReady = resolve; rejectReady = reject; });
-    const current = startProcess('stream', fps, destination, (report) => {
-      onStatus?.(report);
-      if (report.state === 'failed') rejectReady(new Error(stderrTail.trim() || 'DRM/KMS media engine failed'));
-      else if (report.state === 'running' && Number(report.captured) > 0) resolveReady();
-    });
+    let current;
+    try {
+      current = startProcess('stream', fps, destination, (report) => {
+        onStatus?.(report);
+        if (report.state === 'failed') rejectReady(new Error(stderrTail.trim() || 'DRM/KMS media engine failed'));
+        else if (report.state === 'running' && Number(report.captured) > 0) resolveReady();
+      });
+    } catch (cause) {
+      await stopCurrent();
+      state = 'error'; error = cause.message;
+      throw cause;
+    }
     const readyTimeout = setTimeout(() => rejectReady(new Error('DRM/KMS media engine did not deliver a frame within 20 seconds')), 20000);
     const onDestinationGone = () => {
       if (Number(lastReport?.captured) > 0) return;
@@ -271,6 +292,11 @@ export function createDesktopCapture({
     }
     clearTimeout(readyTimeout);
     cleanupDestination();
+    if (standbyPreview) {
+      const oldPreview = standbyPreview;
+      standbyPreview = null;
+      await stopProcess(oldPreview);
+    }
     return {
       child: current,
       stop: async ({ resumePreview = true } = {}) => {

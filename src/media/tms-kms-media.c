@@ -5,6 +5,7 @@
 #include "kms-gpu-compositor.h"
 #include "overlay-frame-socket.h"
 #include "preview-frame-socket.h"
+#include "output-queue.h"
 #include "scrcpy-protocol.h"
 #include "frame-clock.h"
 
@@ -38,6 +39,7 @@
 #define OUTPUT_WIDTH 1920
 #define OUTPUT_HEIGHT 1080
 #define VIDEO_BITRATE 4500000
+#define TMS_OUTPUT_QUEUE_LIMIT (64u * 1024u * 1024u)
 #ifndef TMS_FFMPEG_BUILD_TAG
 #define TMS_FFMPEG_BUILD_TAG "unverified"
 #endif
@@ -56,6 +58,11 @@ static int install_stop_signals(void) {
   /* Deliberately omit SA_RESTART so a signal interrupts broker recvmsg(). */
   if (sigaction(SIGINT, &action, NULL) != 0) return -1;
   if (sigaction(SIGTERM, &action, NULL) != 0) return -1;
+  struct sigaction ignore;
+  memset(&ignore, 0, sizeof(ignore));
+  ignore.sa_handler = SIG_IGN;
+  sigemptyset(&ignore.sa_mask);
+  if (sigaction(SIGPIPE, &ignore, NULL) != 0) return -1;
   return 0;
 }
 
@@ -79,6 +86,7 @@ struct media_pipeline {
   bool overlay_socket_open;
   bool capture_paused;
   uint64_t android_decoded, android_repeated, last_report_decoded;
+  struct tms_output_queue output;
 };
 
 static int send_preview_frame(struct media_pipeline *p, const struct tms_gpu_frame *frame) {
@@ -428,6 +436,18 @@ static int init_filter_graph(struct media_pipeline *p, char *error, size_t size)
   return 0;
 }
 
+static int output_write_cb(void *opaque, const uint8_t *buffer, int size) {
+  struct media_pipeline *p = (struct media_pipeline *)opaque;
+  if (size < 0) return AVERROR(EINVAL);
+  if (size == 0) return 0;
+  if (p->output.length + (size_t)size > TMS_OUTPUT_QUEUE_LIMIT) {
+    return AVERROR(ENOSPC);
+  }
+  if (tms_output_queue_append(&p->output, buffer, (size_t)size) != 0)
+    return AVERROR(ENOMEM);
+  return size;
+}
+
 static int init_encoder_and_muxer(struct media_pipeline *p, char *error, size_t size) {
   const AVCodec *codec = avcodec_find_encoder_by_name("h264_vaapi");
   if (!codec) { set_error(error, size, "TMFORGE FFmpeg does not include h264_vaapi"); return -1; }
@@ -458,11 +478,26 @@ static int init_encoder_and_muxer(struct media_pipeline *p, char *error, size_t 
   rc = avcodec_parameters_from_context(p->stream->codecpar, p->encoder);
   if (rc < 0) return fail_av(error, size, "Set Matroska stream parameters", rc);
   if (!(p->muxer->oformat->flags & AVFMT_NOFILE)) {
-    rc = avio_open(&p->muxer->pb, "pipe:1", AVIO_FLAG_WRITE);
-    if (rc < 0) return fail_av(error, size, "Open encoded video output", rc);
+    const int flags = fcntl(STDOUT_FILENO, F_GETFL, 0);
+    if (flags >= 0) fcntl(STDOUT_FILENO, F_SETFL, flags | O_NONBLOCK);
+    unsigned char *io_buffer = (unsigned char *)av_malloc(32768);
+    if (!io_buffer) {
+      set_error(error, size, "Out of memory for encoded video output");
+      return -1;
+    }
+    p->muxer->pb = avio_alloc_context(io_buffer, 32768, 1, p, NULL,
+                                      output_write_cb, NULL);
+    if (!p->muxer->pb) {
+      av_free(io_buffer);
+      set_error(error, size, "Cannot allocate encoded video output");
+      return -1;
+    }
+    p->muxer->pb->seekable = 0;
+    p->muxer->flags |= AVFMT_FLAG_CUSTOM_IO;
   }
   rc = avformat_write_header(p->muxer, NULL);
   if (rc < 0) return fail_av(error, size, "Write Matroska header", rc);
+  if (p->muxer->pb) avio_flush(p->muxer->pb);
   return 0;
 }
 
@@ -483,6 +518,11 @@ static int encode_filtered(struct media_pipeline *p, char *error, size_t size) {
     if (rc != AVERROR(EAGAIN) && rc != AVERROR_EOF) { fail_av(error, size, "Receive H.264 packet", rc); goto fail; }
   }
   if (rc != AVERROR(EAGAIN) && rc != AVERROR_EOF) { fail_av(error, size, "Read converted frame", rc); goto fail; }
+  if (p->muxer && p->muxer->pb) avio_flush(p->muxer->pb);
+  if (tms_output_queue_drain(&p->output, STDOUT_FILENO) != 0) {
+    set_error(error, size, "Encoded video output closed");
+    goto fail;
+  }
   av_frame_free(&frame); av_packet_free(&packet); return 0;
 fail:
   av_frame_free(&frame); av_packet_free(&packet); return -1;
@@ -503,6 +543,7 @@ static int flush_encoder(struct media_pipeline *p, char *error, size_t size) {
   }
   av_packet_free(&packet);
   if (rc != AVERROR_EOF && rc != AVERROR(EAGAIN)) return fail_av(error, size, "Finish H.264 encoder", rc);
+  if (p->muxer && p->muxer->pb) avio_flush(p->muxer->pb);
   return 0;
 }
 
@@ -512,9 +553,17 @@ static void cleanup(struct media_pipeline *p) {
     p->overlay_socket_open = false;
   }
   if (p->muxer) {
-    if (p->muxer->pb && !(p->muxer->oformat->flags & AVFMT_NOFILE)) avio_closep(&p->muxer->pb);
+    if (p->muxer->pb && (p->muxer->flags & AVFMT_FLAG_CUSTOM_IO)) {
+      AVIOContext *pb = p->muxer->pb;
+      p->muxer->pb = NULL;
+      av_freep(&pb->buffer);
+      avio_context_free(&pb);
+    } else if (p->muxer->pb && !(p->muxer->oformat->flags & AVFMT_NOFILE)) {
+      avio_closep(&p->muxer->pb);
+    }
     avformat_free_context(p->muxer);
   }
+  tms_output_queue_free(&p->output);
   avcodec_free_context(&p->encoder); avfilter_graph_free(&p->filter_graph);
   av_buffer_unref(&p->drm_frames); av_buffer_unref(&p->vaapi_device); av_buffer_unref(&p->drm_device);
 }
@@ -560,21 +609,34 @@ static int run_media(uint64_t display_id, int fps, bool preview_only) {
   report_status(&p, "running", true);
 
   while (!stopping) {
+    if (!preview_only && tms_output_queue_drain(&p.output, STDOUT_FILENO) != 0) {
+      set_error(error, sizeof(error), "Encoded video output closed");
+      goto done;
+    }
     uint64_t capture_ns = capture.response.monotonic_ns;
     if (!next_output_ns || capture_ns >= next_output_ns) {
       if (!first_pts_ns) first_pts_ns = capture_ns;
       if (render_capture_layers(&p, compositor, &capture, NULL, NULL, 0, true,
                                 &gpu, error, sizeof(error)) != 0) goto done;
       (void)send_preview_frame(&p, &gpu);
+      bool encode_frame = false;
       if (!preview_only) {
-        int64_t pts = av_rescale_q((int64_t)(capture_ns - first_pts_ns), (AVRational){1, 1000000000}, p.encoder->time_base);
-        drm_frame = tms_ffmpeg_drm_frame_create(&gpu, p.drm_frames, pts, error, sizeof(error));
+        /* Keep preview and KMS capture alive even when the RTMP publisher
+         * stalls. Skip encoding only when a long outage exceeds the bounded
+         * output queue instead of blocking the capture loop on pipe writes. */
+        if (p.output.length < TMS_OUTPUT_QUEUE_LIMIT) {
+          int64_t pts = av_rescale_q((int64_t)(capture_ns - first_pts_ns), (AVRational){1, 1000000000}, p.encoder->time_base);
+          drm_frame = tms_ffmpeg_drm_frame_create(&gpu, p.drm_frames, pts, error, sizeof(error));
+          encode_frame = true;
+        } else {
+          p.dropped++;
+        }
       }
       tms_gpu_frame_close(&gpu);
       p.captured++;
       if (!next_output_ns) next_output_ns = capture_ns + frame_interval;
       else do { next_output_ns += frame_interval; } while (next_output_ns <= capture_ns);
-      if (!preview_only) {
+      if (encode_frame) {
         if (!drm_frame) goto done;
         rc = av_buffersrc_add_frame_flags(p.filter_source, drm_frame, AV_BUFFERSRC_FLAG_KEEP_REF);
         av_frame_free(&drm_frame);
@@ -616,9 +678,16 @@ done:
                flush_encoder(&p, error, sizeof(error)) != 0) {
       result = 1;
     }
+    if (p.muxer->pb) avio_flush(p.muxer->pb);
     rc = av_write_trailer(p.muxer);
     if (rc < 0) {
       fail_av(error, sizeof(error), "Write Matroska trailer", rc);
+      result = 1;
+    }
+    if (result == 0 && p.muxer->pb) avio_flush(p.muxer->pb);
+    tms_output_queue_finish(&p.output, STDOUT_FILENO, 2000);
+    if (result == 0 && p.output.failed) {
+      set_error(error, sizeof(error), "Encoded video output closed");
       result = 1;
     }
   }
@@ -907,6 +976,10 @@ static int run_android_media(uint64_t display_id, int fps, uint32_t x,
     goto done;
   }
   while (!stopping) {
+    if (!preview_only && tms_output_queue_drain(&p->output, STDOUT_FILENO) != 0) {
+      set_error(context.error, sizeof(context.error), "Encoded video output closed");
+      goto done;
+    }
     uint64_t now = monotonic_ns();
     if (now >= output_clock.next_ns) {
       if (compose_android_frame(&context, context.latest_android) != 0) goto done;
@@ -954,11 +1027,22 @@ done:
     rc = av_buffersrc_add_frame_flags(p->filter_source, NULL, 0);
     if ((rc < 0 && rc != AVERROR_EOF) ||
         encode_filtered(p, context.error, sizeof(context.error)) != 0 ||
-        flush_encoder(p, context.error, sizeof(context.error)) != 0 ||
-        av_write_trailer(p->muxer) < 0) {
+        flush_encoder(p, context.error, sizeof(context.error)) != 0) {
       if (!context.error[0])
         set_error(context.error, sizeof(context.error),
                   "Finish Android H.264 stream");
+      result = 1;
+    } else {
+      if (p->muxer && p->muxer->pb) avio_flush(p->muxer->pb);
+      if (av_write_trailer(p->muxer) < 0) {
+        set_error(context.error, sizeof(context.error), "Finish Android H.264 stream");
+        result = 1;
+      }
+    }
+    if (p->muxer && p->muxer->pb) avio_flush(p->muxer->pb);
+    tms_output_queue_finish(&p->output, STDOUT_FILENO, 2000);
+    if (result == 0 && p->output.failed) {
+      set_error(context.error, sizeof(context.error), "Encoded video output closed");
       result = 1;
     }
   }

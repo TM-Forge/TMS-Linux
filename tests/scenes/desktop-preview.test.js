@@ -131,6 +131,30 @@ test('concurrent screen starts launch only the newest request', async t => {
   assert.deepEqual(children[0].args, ['--preview', '000000010000002b', '60']);
 });
 
+test('going live keeps the preview process alive until the publisher is delivering frames', async t => {
+  const children = [];
+  const capture = createDesktopCapture({
+    mediaEngine: '/bundle/tools/tms-kms-media',
+    spawnFn: (_file, args) => { const child = mediaChild(); child.args = args; children.push(child); return child; },
+  });
+  t.after(() => capture.stop());
+  await capture.start({ displayId: '000000010000002a', fps: 60 });
+  children[0].stdio[3].write('{"type":"media","state":"running","captured":1,"captureFps":60,"previewConnected":true}\n');
+  await new Promise(resolve => setImmediate(resolve));
+  const starting = capture.startPublisher({ fps: 60, destination: new PassThrough() });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(children.length, 2);
+  assert.equal(children[0].exitCode, null, 'old preview keeps feeding TMA while the live publisher starts');
+  assert.equal(children[1].args[0], '--run');
+  children[1].stdio[3].write('{"type":"media","state":"running","captured":1,"captureFps":60,"encoded":1,"encodedFps":60}\n');
+  const publisher = await starting;
+  assert.equal(children[0].exitCode, 0, 'preview is stopped only after stream frames are ready');
+  assert.equal(capture.status().state, 'streaming');
+  assert.equal(capture.status().hasFrame, true);
+  await publisher.stop({ resumePreview: true });
+  assert.ok(children.length === 3);
+});
+
 test('a failed status with previously captured frames cannot mark publisher startup ready', async t => {
   const children = [];
   const capture = createDesktopCapture({ spawnFn: () => {
@@ -144,4 +168,5 @@ test('a failed status with previously captured frames cannot mark publisher star
   children[1].stdio[3].write('{"type":"media","state":"failed","captured":1}\n');
   await rejected;
   assert.equal(capture.status().state, 'error');
+  assert.equal(children[0].exitCode, 0, 'failed live startup still cleans up the standby preview');
 });
