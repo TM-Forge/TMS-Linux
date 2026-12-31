@@ -1,0 +1,20 @@
+// TM-Forge TMS — one-click screen capture for the signed-in desktop session.
+//
+// The TMS DRM/KMS broker runs as root and gates every plane export behind the
+// com.tmforge.tms.capture-screen action, which defaults to auth_admin_keep:
+// a password dialog that has to be answered within the broker's 30 second
+// D-Bus timeout, otherwise capture fails with "Polkit authorization is
+// required to capture the display" and the Capture screen button looks dead.
+//
+// Granting the action to the active, local session keeps every check the
+// broker performs itself (SO_PEERCRED, process start time, the unique active
+// Wayland session) and only drops the password prompt for the user who is
+// already signed in at an unlocked machine — the same consent model the XDG
+// screen-cast portal uses for screen sharing.
+//
+// Installed by install-kms-broker.sh; set TMS_CAPTURE_PASSWORDLESS=0 while
+// installing to keep the administrator password prompt instead.
+polkit.addRule(function(action, subject) {
+  if (action.id !== 'com.tmforge.tms.capture-screen') return;
+  if (subject.local && subject.active) return polkit.Result.YES;
+});

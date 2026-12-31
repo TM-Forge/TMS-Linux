@@ -40,6 +40,14 @@ mv -- "$TMP" "$DEST"
 TMP=""
 chmod +x "$DEST/$LAUNCHER" 2>/dev/null || true
 
+# The bundle installer may drop library symlinks; restore them so the bundled
+# FFmpeg/Mesa runtime resolves its own libraries instead of the system ones.
+if command -v node >/dev/null 2>&1; then
+  REPAIR_LINKS="$DEST/repair-bundled-links.cjs"
+  [[ -f "$REPAIR_LINKS" ]] || REPAIR_LINKS="$DEST/scripts/repair-bundled-links.cjs"
+  [[ -f "$REPAIR_LINKS" ]] && node "$REPAIR_LINKS" "$DEST" || true
+fi
+
 # Install the desktop entry where the application menu looks for it and point
 # Exec/Icon at this installation instead of the /opt/tmforge/apps default.
 DESKTOP_SRC="$DEST/$DESKTOP_NAME"

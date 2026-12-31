@@ -123,9 +123,23 @@ export function createDesktopCapture({
     }
     child = current;
 
+    // The media engine can exit while these pipes are being read (polkit
+    // denial, display hot-plug, encoder crash). Without listeners the resulting
+    // EPIPE/ECONNRESET surfaces as an uncaught exception and takes the whole
+    // server — and the window's buttons — down with it.
+    const streamError = (cause) => {
+      logger?.debug('DRM/KMS media engine stream error', {
+        message: cause?.message ?? String(cause),
+      });
+    };
+    current.stdout?.on('error', streamError);
+    current.stderr?.on('error', streamError);
+    current.stdio?.[3]?.on('error', streamError);
+
     // Preview-only mode writes no video bytes to stdout. Always drain it so an
     // unexpected diagnostic cannot fill the pipe and stall KMS capture.
     if (destination) {
+      destination.on?.('error', streamError);
       current.stdout.pipe(destination, { end: false });
     } else {
       current.stdout.resume();

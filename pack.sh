@@ -90,6 +90,14 @@ rm -f "$OUT/content_shell.log"
 mkdir -p "$OUT/runtime"
 cp -a "$RUNTIME_TMP/." "$OUT/runtime/"
 
+# Record the runtime's symlink set. The TMR bundle installer copies regular
+# files only, so repair-bundled-links.cjs needs this manifest to rebuild the
+# SONAME links (libva's radeonsi_drv_video.so has no derivable name).
+( cd "$OUT/runtime" && find . -type l -printf '%p\t%l\n' | LC_ALL=C sort ) \
+  > "$OUT/runtime/bundled-links.manifest"
+[[ -s "$OUT/runtime/bundled-links.manifest" ]] ||
+  die "bundled runtime lost its library symlinks — check the staged runtime"
+
 # TMS server, interface, TikTok gateway and metadata. The Android scene uses
 # the scrcpy tools bundled under tools/scrcpy.
 SCRCPY_WORK_ROOT="${TMFORGE_APP_WORK_ROOT:-$ROOT/.tmforge-cache}"
@@ -106,6 +114,7 @@ mkdir -p "$OUT/tools"
 printf '%s\n' "$VER" > "$OUT/APP_VERSION"
 cp "$ROOT/build-settings.conf" "$OUT/build-settings.conf"
 cp "$ROOT/run-tms.sh" "$OUT/run-tms.sh"
+cp "$ROOT/scripts/repair-bundled-links.cjs" "$OUT/repair-bundled-links.cjs"
 cp "$ROOT/scripts/check-ffmpeg-runtime.sh" "$OUT/check-ffmpeg-runtime.sh"
 cp "$ROOT/scripts/check-native-bridge.sh" "$OUT/check-native-bridge.sh"
 cp "$ROOT/TMS.desktop" "$OUT/TMS.desktop"

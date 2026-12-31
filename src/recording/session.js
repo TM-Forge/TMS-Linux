@@ -385,6 +385,15 @@ export function createRecordingManager({
         env: tmforgeFfmpegEnv(),
       });
       current.child = child;
+      // The recorder's stdin/fd3 outlive a failed publisher start: FFmpeg can
+      // report EPIPE/ECONNRESET on them after teardown removed the publisher's
+      // own listeners. Keep them handled so the server survives.
+      child.stdin?.on?.('error', (cause) => {
+        logger?.debug('recording encoder input error', { message: cause?.message ?? String(cause) });
+      });
+      child.stdio?.[3]?.on?.('error', (cause) => {
+        logger?.debug('recording encoder audio error', { message: cause?.message ?? String(cause) });
+      });
       child.stderr?.setEncoding?.('utf8');
       child.stderr?.on?.('data', (chunk) => {
         current.stderr = `${current.stderr}${chunk}`.slice(-4000);

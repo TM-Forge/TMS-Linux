@@ -406,19 +406,27 @@ async function startCapture() {
   if (!displayId) { notice('Select an active DRM/KMS display first.', 'err'); return; }
   state.capture.starting = true;
   updateSceneUI();
-  notice('Starting DRM/KMS capture…');
+  notice('Starting DRM/KMS capture — approve the "Authentication required" system dialog if one appears.');
   try {
     const result = await api('/api/desktop/start', { method: 'POST', body: { displayId } });
     state.capture.active = ['starting', 'ready'].includes(result.state);
     state.capture.inputFps = 0; state.capture.compositedFps = 0; state.capture.previewFps = 0; state.capture.previewConnected = false;
     state.capture.hasFrame = false;
     const deadline = Date.now() + 30000;
+    const startedAt = Date.now();
     let captureStatus = result;
+    let askedForAuth = false;
     while (Date.now() < deadline) {
       await new Promise(resolve => setTimeout(resolve, 250));
       captureStatus = await api('/api/desktop');
       if (captureStatus.state === 'error') throw new Error(captureStatus.error || 'DRM/KMS capture failed');
       if (captureStatus.state === 'ready' && captureStatus.hasFrame && captureStatus.previewConnected) break;
+      // The broker blocks for up to 30 s on the polkit challenge. Keep the user
+      // informed instead of leaving the button on "Starting…" with no feedback.
+      if (!askedForAuth && Date.now() - startedAt > 3000 && !captureStatus.hasFrame) {
+        askedForAuth = true;
+        notice('Waiting for the first frame — finish the "Authentication required" dialog to capture the screen.');
+      }
     }
     if (captureStatus.state !== 'ready' || !captureStatus.hasFrame) throw new Error('Timed out waiting for a frame from the selected display');
     if (!captureStatus.previewConnected) throw new Error('DRM/KMS capture is producing frames, but the TMA GPU preview bridge is not connected. Repack TMS with the matching TMA KMS preview bridge.');
@@ -438,7 +446,10 @@ async function startCapture() {
     state.capture.starting = false;
     state.capture.hasFrame = false;
     updateSceneUI();
-    notice(`DRM/KMS capture failed: ${err.message}`, 'err');
+    const detail = /polkit|authorization is required/i.test(err.message)
+      ? 'the system "Authentication required" dialog was not approved (the broker waits 30 seconds)'
+      : err.message;
+    notice(`DRM/KMS capture failed: ${detail}`, 'err');
     return;
   }
 
@@ -803,8 +814,11 @@ async function startStream() {
     state.streaming = false;
     state.sawError = true;
     setState('error', 'ERROR');
-    notice(err.message, 'err');
-    
+    const detail = /VAAPI|VA-API|libva/i.test(err.message)
+      ? 'the bundled GPU (VA-API) runtime could not start — reinstall/repack TMS so runtime/ keeps its library links'
+      : err.message;
+    notice(detail, 'err');
+
     updateStartButton();
   }
 }

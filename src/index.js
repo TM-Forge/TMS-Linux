@@ -25,6 +25,19 @@ import { applyCursorVisibility } from './media/cursor-visibility.js';
 
 const SHUTDOWN_TIMEOUT_MS = 5000;
 const KNOWN_FLAGS = new Set(['-h', '--help', '-v', '--version']);
+// A dropped pipe or socket between the media engine, the recorder and the
+// window is normal while a capture/stream stops. Those show up as uncaught
+// read/write errors and used to tear the whole server down, leaving the TMS
+// window with buttons that no longer respond.
+const TRANSIENT_IO_ERRORS = new Set([
+  'EPIPE',
+  'ECONNRESET',
+  'ECONNABORTED',
+  'ENOTCONN',
+  'ERR_STREAM_DESTROYED',
+  'ERR_STREAM_PREMATURE_CLOSE',
+  'ERR_STREAM_WRITE_AFTER_END',
+]);
 
 async function packageVersion() {
   try {
@@ -285,6 +298,13 @@ async function main() {
   process.on('SIGINT', () => shutdown('SIGINT'));
   process.on('SIGTERM', () => shutdown('SIGTERM'));
   process.on('uncaughtException', (err) => {
+    if (TRANSIENT_IO_ERRORS.has(err?.code)) {
+      logger.warn('transient I/O error ignored', {
+        code: err.code ?? null,
+        message: err.message,
+      });
+      return;
+    }
     logger.error('uncaught exception', { err });
     shutdown('uncaughtException', 1);
   });

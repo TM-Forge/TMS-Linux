@@ -27,6 +27,13 @@ log() { printf '==> %s\n' "$*"; }
 command -v node >/dev/null 2>&1 || die "node is not installed — install Node.js 18.17 or newer first"
 [[ -x "$APP" ]] || die "shared TMA runtime not found (expected $ROOT/tma); run pack.sh first"
 [[ -n "${WAYLAND_DISPLAY:-}" ]] || die "WAYLAND_DISPLAY is not set; the TMS window needs a Wayland session"
+# The TMR bundle installer copies regular files only, so the SONAME links of
+# runtime/ can be missing after an install: ffmpeg then loads the system
+# libavcodec (no H.264 decoder) and libva cannot find radeonsi_drv_video.so.
+# Restore them before any runtime check below.
+REPAIR_LINKS="$ROOT/repair-bundled-links.cjs"
+[[ -f "$REPAIR_LINKS" ]] || REPAIR_LINKS="$ROOT/scripts/repair-bundled-links.cjs"
+[[ -f "$REPAIR_LINKS" ]] && node "$REPAIR_LINKS" "$ROOT" >&2 || true
 if [[ -n "${XDG_RUNTIME_DIR:-}" && "$XDG_RUNTIME_DIR" == /* ]]; then
   # TMA listens here for GPU-composited DMA-BUF preview frames. The media
   # engine inherits this exact path from the server process.
