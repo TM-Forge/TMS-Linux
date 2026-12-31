@@ -60,7 +60,15 @@ jobs:
         with:
           tag_name: ${{ env.RELEASE_TAG }}
           name: TMS-Linux ${{ env.APP_VERSION }}
-          generate_release_notes: true
+          # Never regenerate notes here: the action also passes
+          # generate_release_notes to updateRelease, and GitHub appends the
+          # result to the existing body, so one line was added per build
+          # (v1.0.0 ended up with 13-46 identical Full Changelog lines).
+          # A static body is replaced on every run instead of growing.
+          body: |
+            TMS — Time Mini Stream: DRM/KMS or Android (scrcpy) screen capture composited into scenes and published as H.264/AAC to RTMP, with local MP4 recording, web overlays, microphone DSP and TikTok comment TTS.
+
+            **Full Changelog**: https://github.com/TM-Forge/TMS-Linux/commits/${{ env.RELEASE_TAG }}
           files: |
             tms-linux-${{ env.APP_VERSION }}.tar.gz
             tms-linux-${{ env.APP_VERSION }}.tar.gz.sha256
