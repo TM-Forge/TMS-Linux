@@ -6,8 +6,8 @@ import { bundledRuntimeRoot, tmforgeFfmpegEnv } from '../../src/stream/ffmpeg.js
 test('screen and Android media use canonical preview and overlay sockets with a clean loader', () => {
   const env = mediaRuntimeEnv({ env: { LD_PRELOAD: '/bad', TMS_KMS_PREVIEW_SOCKET: '/bad/preview',
     TMS_KMS_OVERLAY_SOCKET: '/bad/overlay' }, runtimeDir: '/run/user/1000', uid: 1000 });
-  assert.equal(env.TMS_KMS_PREVIEW_SOCKET, '/run/user/1000/tms-kms-preview-1000-TMS.sock');
-  assert.equal(env.TMS_KMS_OVERLAY_SOCKET, '/run/user/1000/tms-kms-overlay-1000-TMS.sock');
+  assert.equal(env.TMS_KMS_PREVIEW_SOCKET, '/run/user/1000/tms-kms-preview-1000.sock');
+  assert.equal(env.TMS_KMS_OVERLAY_SOCKET, '/run/user/1000/tms-kms-overlay-1000.sock');
   assert.equal(env.TMS_MEDIA_STATUS_FD, '3');
   const root = bundledRuntimeRoot();
   assert.equal(env.LD_LIBRARY_PATH, tmforgeFfmpegEnv({}).LD_LIBRARY_PATH);

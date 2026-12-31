@@ -36,13 +36,12 @@ REPAIR_LINKS="$ROOT/repair-bundled-links.cjs"
 [[ -f "$REPAIR_LINKS" ]] && node "$REPAIR_LINKS" "$ROOT" >&2 || true
 if [[ -n "${XDG_RUNTIME_DIR:-}" && "$XDG_RUNTIME_DIR" == /* ]]; then
   # TMA listens here for GPU-composited DMA-BUF preview frames. The media
-  # engine inherits this exact path from the server process. Both sockets are
-  # scoped to --app-id TMS: the shared per-user path was owned by whichever
-  # TM-Forge window opened first, which left TMS with a grey preview whenever
-  # another app window (TML) was already running.
-  export TMS_KMS_PREVIEW_SOCKET="$XDG_RUNTIME_DIR/tms-kms-preview-$(id -u)-TMS.sock"
+  # engine inherits this exact path from the server process. tma only creates
+  # these bridges for a window launched with --kms-bridge below, so no other
+  # TM-Forge window can bind them and leave TMS with a grey preview.
+  export TMS_KMS_PREVIEW_SOCKET="$XDG_RUNTIME_DIR/tms-kms-preview-$(id -u).sock"
   # The media process also listens here for overlay DMA-BUFs from TMA.
-  export TMS_KMS_OVERLAY_SOCKET="$XDG_RUNTIME_DIR/tms-kms-overlay-$(id -u)-TMS.sock"
+  export TMS_KMS_OVERLAY_SOCKET="$XDG_RUNTIME_DIR/tms-kms-overlay-$(id -u).sock"
 fi
 GPU_ABI="$(sed -n 's/^#define TMS_KMS_GPU_COMPOSITOR_ABI_VERSION \([0-9][0-9]*\)u$/\1/p' \
   "$(dirname -- "${BASH_SOURCE[0]}")/src/media/kms-gpu-compositor.h" 2>/dev/null || true)"
@@ -115,5 +114,7 @@ else
 fi
 
 # --- window + cleanup ---------------------------------------------------------
-exec "$APP" --app-id TMS --size 1280x720 --open-url "$BASE/" 9>&-
+# --kms-bridge opts this window into the DRM/KMS preview/overlay sockets; only
+# TMS renders them, so no other TMA window ever binds (or blocks) the bridge.
+exec "$APP" --app-id TMS --size 1280x720 --kms-bridge --open-url "$BASE/" 9>&-
 # The shared lifecycle exit hook stops the matching server and app processes.
