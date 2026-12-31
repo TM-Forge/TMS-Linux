@@ -20,7 +20,7 @@ mkdir -p "$stage"
 cat >"$stage/tma" <<'PLACEHOLDER'
 #!/usr/bin/env bash
 [[ "${1:-}" == --version-tms-media ]] || exit 2
-printf 'TMS_GPU_BRIDGE=3 preview=3 overlay=2\n'
+printf 'TMS_GPU_BRIDGE=3 preview=4 overlay=3\n'
 PLACEHOLDER
 chmod 0755 "$stage/tma"
 for file in content_shell.pak icudtl.dat snapshot_blob.bin v8_context_snapshot.bin libvulkan.so.1; do

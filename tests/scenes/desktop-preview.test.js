@@ -38,9 +38,9 @@ test('desktop capture launches only the DRM/KMS media engine and reports capture
   assert.equal(invocation[0], '/bundle/tools/tms-kms-media');
   assert.deepEqual(invocation[1], ['--preview', '000000010000002a', '60']);
   assert.equal(invocation[2].env.TMS_KMS_PREVIEW_SOCKET,
-    '/run/user/1000/tms-kms-preview-1000.sock');
+    '/run/user/1000/tms-kms-preview-1000-TMS.sock');
   assert.equal(invocation[2].env.TMS_KMS_OVERLAY_SOCKET,
-    '/run/user/1000/tms-kms-overlay-1000.sock');
+    '/run/user/1000/tms-kms-overlay-1000-TMS.sock');
   assert.equal(Object.hasOwn(invocation[2].env, 'TMS_KMS_OVERLAY_SOCKET_TAKEOVER'), false);
   assert.equal(invocation[2].env.LD_LIBRARY_PATH, tmforgeFfmpegEnv({ ...process.env, LD_LIBRARY_PATH: '/untrusted/lib' }).LD_LIBRARY_PATH);
   assert.equal(Object.hasOwn(invocation[2].env, 'LD_PRELOAD'), false);
