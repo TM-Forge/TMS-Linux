@@ -24,7 +24,56 @@ APP="$ROOT/tma"
 die() { printf 'error: %s\n' "$*" >&2; exit 1; }
 log() { printf '==> %s\n' "$*"; }
 
-command -v node >/dev/null 2>&1 || die "node is not installed — install Node.js 18.17 or newer first"
+# --- first-run bootstrap ------------------------------------------------------
+# install.sh no longer exists: everything it did happens here, and only while
+# the artefact is missing, so a normal launch never asks for anything.
+#
+# Desktop/menu shortcuts are not created here — the Linux `setup` installer
+# owns them ("Create a Start Menu shortcut" / "Create a Desktop shortcut").
+
+install_nodejs() {
+  log "installing Node.js with dnf (administrator rights required)…"
+  local -a elevate=()
+  if [[ ${EUID} -ne 0 ]]; then
+    if command -v sudo >/dev/null 2>&1 && [[ -t 0 ]]; then elevate=(sudo)
+    elif command -v pkexec >/dev/null 2>&1 && [[ ! -t 0 ]]; then elevate=(pkexec)
+    elif command -v sudo >/dev/null 2>&1; then elevate=(sudo)
+    elif command -v pkexec >/dev/null 2>&1; then elevate=(pkexec)
+    fi
+  fi
+  if ((${#elevate[@]})) && command -v dnf >/dev/null 2>&1; then
+    "${elevate[@]}" dnf install -y nodejs || true
+  fi
+  command -v node >/dev/null 2>&1
+}
+
+if ! command -v node >/dev/null 2>&1; then
+  install_nodejs || die "node is not installed — install Node.js 18.17 or newer first"
+fi
+
+# DRM/KMS capture needs the root broker, its polkit action and (by default) the
+# passwordless rule for the signed-in session. Only prompt when they are absent
+# or older than the copy shipped in this bundle.
+if [[ "${TMS_SKIP_BROKER_SETUP:-0}" != 1 && -x "$ROOT/install-kms-broker.sh" ]]; then
+  broker_stale=0
+  cmp -s "$ROOT/tools/tms-kms-broker" /usr/local/libexec/tms/tms-kms-broker 2>/dev/null || broker_stale=1
+  cmp -s "$ROOT/packaging/com.tmforge.tms.capture-screen.policy" \
+        /usr/share/polkit-1/actions/com.tmforge.tms.capture-screen.policy 2>/dev/null || broker_stale=1
+  if [[ "${TMS_CAPTURE_PASSWORDLESS:-1}" == 1 ]]; then
+    cmp -s "$ROOT/packaging/tmforge-tms-capture.rules" \
+          /etc/polkit-1/rules.d/70-tmforge-tms-capture.rules 2>/dev/null || broker_stale=1
+  fi
+  if command -v semodule >/dev/null 2>&1 && [[ -d /sys/fs/selinux ]]; then
+    cmp -s "$ROOT/packaging/tmforge_tms_kms_broker.pp" \
+          /usr/share/selinux/packages/tmforge_tms_kms_broker.pp 2>/dev/null || broker_stale=1
+  fi
+  if ((broker_stale)); then
+    log "installing the TMS screen-capture broker (administrator rights required)…"
+    "$ROOT/install-kms-broker.sh" "$ROOT" ||
+      printf 'warning: screen capture needs the broker — run: sudo %s/install-kms-broker.sh %s\n' "$ROOT" "$ROOT" >&2
+  fi
+fi
+
 [[ -x "$APP" ]] || die "shared TMA runtime not found (expected $ROOT/tma); run pack.sh first"
 [[ -n "${WAYLAND_DISPLAY:-}" ]] || die "WAYLAND_DISPLAY is not set; the TMS window needs a Wayland session"
 # The TMR bundle installer copies regular files only, so the SONAME links of

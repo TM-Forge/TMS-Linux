@@ -92,11 +92,21 @@ function uiRootMatches(info, app) {
 }
 
 function launcherMatches(info, app) {
-  return info.args.some((argument) => {
-    if (path.basename(argument) !== app.launch) return false;
-    const candidate = path.isAbsolute(argument) ? argument : path.resolve(info.cwd, argument);
-    return appPathMatches(candidate, app.id);
-  });
+  // A directly executed shebang script is reported by the kernel as
+  // `bash /path/run-tms.sh`: argv[0] is the interpreter, argv[1] the script.
+  // Only that shape counts. Scanning every argument used to match any process
+  // that merely mentioned run-tms.sh — the installer, a terminal, a
+  // `bash -c '… run-tms.sh …'` wrapper — which made a fresh launch decide the
+  // app was already running and exit 0 without ever opening a window.
+  const interpreter = path.basename(String(info.args[0] ?? '')).toLowerCase();
+  if (!/^(?:env|bash|sh|dash|zsh|ksh)$/.test(interpreter)) return false;
+  let script = info.args[1];
+  // `bash -x run-tms.sh` keeps the flag in argv[1]; `bash -c …` does not get
+  // the benefit, because its command string would reintroduce the old bug.
+  if (script && script.startsWith('-') && script !== '-c' && info.args[2]) script = info.args[2];
+  if (!script || path.basename(script) !== app.launch) return false;
+  const candidate = path.isAbsolute(script) ? script : path.resolve(info.cwd, script);
+  return appPathMatches(candidate, app.id);
 }
 
 async function lockHeld(file) {

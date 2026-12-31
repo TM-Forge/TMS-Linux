@@ -145,8 +145,6 @@ chmod 0644 "$OUT/tools/libtms-kms-gpu.so.abi"
 TMS_RUNTIME_ROOT="$OUT/runtime" "$ROOT/scripts/check-ffmpeg-runtime.sh" \
   "$OUT/runtime/ffmpeg/bin/ffmpeg" "$OUT/tools/tms-kms-media" "$GPU_ABI"
 
-cp "$ROOT/install.sh" "$OUT/install.sh"
-chmod +x "$OUT/install.sh"
 SETUP_TEMPLATE="$("$ROOT/scripts/fetch_tmr_setup.sh")"
 node "$ROOT/scripts/build-bundle-setup.cjs" --template "$SETUP_TEMPLATE" --out "$OUT/setup" \
   --name TMS --title TMS --version "$VER" --app-id tms --launcher run-tms.sh \
